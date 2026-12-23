@@ -154,19 +154,19 @@ function SixCards({ players }: { players: number }) {
                 const upRanks = expand(m.cards);
                 const hand = [...six];
                 for (const r of upRanks) hand.splice(hand.indexOf(r), 1);
-                const best = m.i === result.data.best;
+                const isBest = m.i === result.data.best;
                 return (
                   <li
                     key={m.i}
                     className={`grid grid-cols-[3.5rem_1fr_1fr_auto] items-center gap-2 rounded-lg px-2 py-1 text-sm ${
-                      best ? 'bg-white/15 ring-1 ring-gold/60' : 'bg-white/5'
+                      isBest ? 'bg-white/15 ring-1 ring-gold/60' : 'bg-white/5'
                     }`}
                   >
                     <span className="text-right font-bold tabular-nums">{m.win.toFixed(1)}%</span>
                     <Cards ranks={upRanks} />
                     <Cards ranks={hand} />
                     <span className="flex min-w-16 items-center justify-end gap-1.5 text-xs tabular-nums">
-                      {best ? (
+                      {isBest ? (
                         <span className="font-semibold text-emerald-300">best</span>
                       ) : m.grade === 0 ? (
                         <span
