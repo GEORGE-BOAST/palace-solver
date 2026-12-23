@@ -21,6 +21,13 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
   await expect(page.locator('[data-set="1-1-8"]')).toContainText('%');
   await expect(page.locator('[data-set="0-1-8"]')).toContainText('%');
 
+  // the grid: a 10 fixed, rows and columns the other two cards; tap a cell for the set
+  await expect(page.getByTestId('set-grid').getByRole('cell').getByRole('button')).toHaveCount(169);
+  await page.getByRole('button', { name: /^10, 3, 3:/ }).click();
+  await expect(page.getByTestId('grid-detail')).toContainText(/of 455 sets/);
+  await page.getByTestId('anchor-12').click();
+  await expect(page.getByRole('button', { name: /^A, A, A:/ })).toBeVisible();
+
   // six cards 3 3 2 10 5 J: 14 different ways to choose the face-up three
   for (const r of [1, 1, 0, 8, 3, 9]) await page.getByTestId(`six-add-${r}`).click();
   const results = page.getByTestId('six-results').getByRole('listitem');

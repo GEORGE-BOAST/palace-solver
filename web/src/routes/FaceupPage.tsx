@@ -6,7 +6,14 @@ import { GradeBadge } from '../components/Grade';
 import { Button, Field, Panel, Segmented } from '../components/ui';
 import { engineClient, randomSeed } from '../engine/client';
 import { expand, rankName } from '../lib/cards';
-import { containsAll, faceupController, rankAverages, rankSets, ROUND } from '../lib/faceup';
+import {
+  containsAll,
+  faceupController,
+  rankAverages,
+  rankSets,
+  ROUND,
+  type SetRow,
+} from '../lib/faceup';
 import { useSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 
@@ -197,6 +204,131 @@ function SixCards({ players }: { players: number }) {
   );
 }
 
+// one hue, dark to bright: brighter = higher win chance
+const HEAT = ['#1b2531', '#1e3350', '#22436d', '#27548b', '#2c66aa', '#3379c8', '#4592ea'];
+const HIGH_TO_LOW = RANKS.toReversed();
+
+/**
+ * A 13 x 13 grid in the style of a poker starting-hand chart. A face-up set has three
+ * cards, so one card is fixed (the anchor) and the rows and columns are the other two.
+ */
+function SetGrid({ ranked }: { ranked: SetRow[] }) {
+  const [anchor, setAnchor] = useState(8);
+  const [picked, setPicked] = useState<[number, number]>([12, 12]);
+  const byKey = useMemo(
+    () => new Map(ranked.map((r, k) => [r.ranks.join('-'), { row: r, place: k + 1 }])),
+    [ranked],
+  );
+  const lo = ranked[ranked.length - 1]!.win;
+  const hi = ranked[0]!.win;
+  const find = (x: number, y: number) =>
+    byKey.get([anchor, x, y].toSorted((a, b) => a - b).join('-'))!;
+  const heat = (win: number) =>
+    HEAT[Math.min(HEAT.length - 1, Math.floor((HEAT.length * (win - lo)) / (hi - lo + 1e-9)))];
+  const sel = find(picked[0], picked[1]);
+
+  return (
+    <div data-testid="set-grid">
+      <h3 className="mt-4 text-xs font-semibold tracking-wide text-felt-300 uppercase">
+        Grid · one face-up card fixed, rows and columns are the other two
+      </h3>
+      <div
+        className="mt-1.5 flex flex-wrap items-center gap-1"
+        role="group"
+        aria-label="Fixed card"
+      >
+        <span className="mr-1 text-sm">With a</span>
+        {HIGH_TO_LOW.map((r) => (
+          <button
+            key={r}
+            type="button"
+            aria-pressed={anchor === r}
+            data-testid={`anchor-${r}`}
+            onClick={() => setAnchor(r)}
+            className="min-h-9 min-w-8 rounded-lg bg-white/10 px-1.5 text-sm font-bold ring-1 ring-white/20 ring-inset hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-gold aria-pressed:bg-felt-100 aria-pressed:text-felt-900"
+          >
+            {rankName(r)}
+          </button>
+        ))}
+        <span className="ml-1 text-sm">face-up, plus:</span>
+      </div>
+
+      <div className="-mx-1 mt-2 overflow-x-auto px-1 pb-1">
+        <table className="w-full min-w-[21rem] border-separate border-spacing-[2px] text-center">
+          <caption className="sr-only">
+            Win chance in percent of the face-up set made of a {rankName(anchor)}, the row card and
+            the column card
+          </caption>
+          <thead>
+            <tr>
+              <td />
+              {HIGH_TO_LOW.map((y) => (
+                <th key={y} scope="col" className="text-xs font-bold sm:text-sm">
+                  {rankName(y)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {HIGH_TO_LOW.map((x) => (
+              <tr key={x}>
+                <th scope="row" className="pr-1 text-right text-xs font-bold sm:text-sm">
+                  {rankName(x)}
+                </th>
+                {HIGH_TO_LOW.map((y) => {
+                  const { row } = find(x, y);
+                  const on = picked[0] === x && picked[1] === y;
+                  return (
+                    <td key={y} className="p-0">
+                      <button
+                        type="button"
+                        onClick={() => setPicked([x, y])}
+                        aria-pressed={on}
+                        aria-label={`${rankName(anchor)}, ${rankName(x)}, ${rankName(y)}: ${row.win.toFixed(1)}%`}
+                        title={`${row.ranks.map(rankName).join(' ')}: ${row.win.toFixed(1)}% ±${row.margin.toFixed(1)}`}
+                        style={{ backgroundColor: heat(row.win) }}
+                        className={`block h-7 w-full rounded text-[0.62rem] font-semibold text-white tabular-nums sm:h-8 sm:text-xs ${
+                          x === y ? 'ring-1 ring-white/40 ring-inset' : ''
+                        } ${on ? 'outline-2 outline-offset-1 outline-gold' : ''} focus-visible:outline-2 focus-visible:outline-gold`}
+                      >
+                        {row.win.toFixed(0)}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-felt-300">
+        <span className="tabular-nums">{lo.toFixed(0)}%</span>
+        <span className="flex gap-[2px]" aria-hidden="true">
+          {HEAT.map((c) => (
+            <span key={c} style={{ backgroundColor: c }} className="h-3 w-6 rounded-sm" />
+          ))}
+        </span>
+        <span className="tabular-nums">{hi.toFixed(0)}% win chance</span>
+        <span>· outlined cells on the diagonal are pairs · same scale for every fixed card</span>
+      </div>
+
+      <p
+        className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-white/5 p-2.5 text-sm"
+        role="status"
+        data-testid="grid-detail"
+      >
+        <Cards ranks={sel.row.ranks} />
+        <span>
+          <b className="tabular-nums">{sel.row.win.toFixed(1)}%</b>{' '}
+          <span className="text-felt-300">±{sel.row.margin.toFixed(1)}</span> · number{' '}
+          <b className="tabular-nums">{sel.place}</b> of {ranked.length} sets
+        </span>
+      </p>
+    </div>
+  );
+}
+
 /** Part 2: all 455 possible face-up sets, ranked by simulation running in the page. */
 function SetRanking({ players }: { players: number }) {
   const st = useStore(faceupController.store);
@@ -289,7 +421,12 @@ function SetRanking({ players }: { players: number }) {
             ))}
           </ol>
 
-          <div className="mt-4">
+          <SetGrid ranked={ranked} />
+
+          <h3 className="mt-5 text-xs font-semibold tracking-wide text-felt-300 uppercase">
+            Full list
+          </h3>
+          <div className="mt-1.5">
             <Field label="Only sets that contain (up to three cards)">
               <RankPicker value={need} onChange={setNeed} max={3} label="Filter" testId="need" />
             </Field>
