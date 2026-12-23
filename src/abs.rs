@@ -65,14 +65,9 @@ pub const C_PICKUP: u64 = 256;
 
 fn opp_status(s: &State, q: usize) -> u64 {
     match s.zone(q) {
-        Zone::Hand => match s.hand_n[q] {
-            0..=2 => 0,
-            3 => 1,
-            4..=7 => 2,
-            _ => 3,
-        },
-        Zone::Up => 4,
-        _ => 5,
+        Zone::Hand => (s.hand_n[q] > 3) as u64,
+        Zone::Up => 2,
+        _ => 3,
     }
 }
 
@@ -225,21 +220,19 @@ impl Abstraction for CoarseAbs {
                     mask |= C_PICKUP;
                 }
                 let hand_b: u64 = match s.hand_n[p] {
-                    1 => 0,
-                    2 => 1,
-                    3 => 2,
-                    4..=6 => 3,
-                    _ => 4,
+                    1..=2 => 0,
+                    3 => 1,
+                    4..=6 => 2,
+                    _ => 3,
                 };
                 let deck_b: u64 = match s.deck_n {
                     0 => 0,
-                    1..=8 => 1,
-                    9..=20 => 2,
-                    _ => 3,
+                    1..=12 => 1,
+                    _ => 2,
                 };
                 let mut k = mixk(0x4A2D, mask);
                 k = mixk(k, low.map_or(0, |l| l as u64 + 1));
-                k = mixk(k, (s.eff + 1) as u64);
+                k = mixk(k, req_bucket(ru, s));
                 k = mixk(k, hand_b * 4 + deck_b);
                 mixk(k, table_context(ru, s, p))
             }

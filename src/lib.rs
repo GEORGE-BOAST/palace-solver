@@ -7,3 +7,4 @@ pub mod search;
 pub mod table;
 pub mod train;
 pub mod play;
+pub mod study;

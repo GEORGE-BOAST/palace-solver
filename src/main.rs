@@ -23,6 +23,7 @@ fn main() {
         Some("train") => cmd_train(&args),
         Some("eval") => cmd_eval(&args),
         Some("play") => cmd_play(&args),
+        Some("study") => cmd_study(&args),
         _ => eprintln!("usage: palace exact | train | eval | study | play   (see README)"),
     }
 }
@@ -101,7 +102,7 @@ fn cmd_train(args: &[String]) {
     let min_w: f32 = arg(args, "--min-weight", 0.0);
     let ru = Rules::house(n);
     let table = Table::with_blocks(4);
-    let cfg = TrainCfg { iters, threads, explore: arg(args, "--explore", 0.04), seed: arg(args, "--seed", 1), heuristic_prior: true, single_deviation: arg(args, "--single-dev", 1) == 1 };
+    let cfg = TrainCfg { iters, threads, explore: arg(args, "--explore", 0.05), seed: arg(args, "--seed", 1), heuristic_prior: true, single_deviation: arg(args, "--single-dev", 0) == 1 };
     let t0 = Instant::now();
     let last = std::sync::atomic::AtomicU64::new(0);
     train_q(&ru, &CoarseAbs, &table, &cfg, |t| {
@@ -153,4 +154,20 @@ fn cmd_play(args: &[String]) {
     let opp: String = arg(args, "--opp", "search".to_string());
     let o: &dyn Policy = match opp.as_str() { "casual" => &HeuristicP, "table" => &bp, _ => &sp };
     palace::play::play(&ru, &bp, o, samples, seed);
+}
+
+fn cmd_study(args: &[String]) {
+    let n: usize = arg(args, "--players", 2);
+    let threads: usize = arg(args, "--threads", 3);
+    let path: String = arg(args, "--blueprint", blueprint_path(n));
+    let what: String = arg(args, "--what", "all".to_string());
+    let ru = Rules::house(n);
+    let table = Table::load(&path).expect("blueprint file (run `palace train` first)");
+    let bp = TablePolicy { table: &table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
+    if what == "all" || what == "setup" {
+        palace::study::study_setup(&ru, &bp, arg(args, "--deals", 3000), arg(args, "--samples", 300), threads);
+    }
+    if what == "all" || what == "play" {
+        palace::study::study_play(&ru, &bp, arg(args, "--games", 3000), arg(args, "--samples", 300), threads, arg(args, "--rate", 0.15));
+    }
 }

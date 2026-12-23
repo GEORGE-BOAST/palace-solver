@@ -172,7 +172,7 @@ pub fn train<A: Abstraction, F: Fn(u64) + Sync>(ru: &Rules, abs: &A, table: &Tab
 const Q_MIN_STEP: f32 = 0.002;
 const REGRET_FLOOR: f32 = -5.0;
 
-fn q_iteration<A: Abstraction>(ru: &Rules, abs: &A, table: &Table, cfg: &TrainCfg, explorer: usize, weight: f32, rng: &mut Rng, path: &mut Vec<(u64, u8, u8, i8)>) {
+fn q_iteration<A: Abstraction>(ru: &Rules, abs: &A, table: &Table, cfg: &TrainCfg, explorer: usize, weight: f32, rng: &mut Rng, path: &mut Vec<(u64, u8, u8, i8, u8)>) {
     let mut s = State::new(ru, rng);
     let mut m = Moves::new();
     let mut sig = [0f32; 72];
@@ -201,7 +201,7 @@ fn q_iteration<A: Abstraction>(ru: &Rules, abs: &A, table: &Table, cfg: &TrainCf
         }
         let p = s.turn as usize;
         let idx = if p == explorer {
-            let i = if !deviated && rng.f32() < cfg.explore {
+            if !deviated && rng.f32() < cfg.explore {
                 if cfg.single_deviation {
                     deviated = true;
                     path.clear();
@@ -209,9 +209,7 @@ fn q_iteration<A: Abstraction>(ru: &Rules, abs: &A, table: &Table, cfg: &TrainCf
                 rng.below(n as u32) as usize
             } else {
                 rng.sample(&sig[..n])
-            };
-            path.push((key, n as u8, i as u8, hidx));
-            i
+            }
         } else {
             table.update(
                 key,
@@ -229,10 +227,13 @@ fn q_iteration<A: Abstraction>(ru: &Rules, abs: &A, table: &Table, cfg: &TrainCf
             );
             rng.sample(&sig[..n])
         };
+        // every decision after the deviation (by any seat) is a clean sample of
+        // "this action, then everyone follows the current strategy"
+        path.push((key, n as u8, idx as u8, hidx, p as u8));
         s.apply(ru, m.a[idx], rng);
     }
-    let g = s.utility(ru, explorer);
-    for &(key, n, idx, hidx) in path.iter() {
+    for &(key, n, idx, hidx, p) in path.iter() {
+        let g = s.utility(ru, p as usize);
         let n = n as usize;
         let idx = idx as usize;
         table.update(
