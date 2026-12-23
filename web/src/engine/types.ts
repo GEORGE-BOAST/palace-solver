@@ -97,6 +97,20 @@ export interface FaceupBatch {
   draws: number[];
 }
 
+/** How the table strategy sees the position of the seat to act. */
+export interface Thinking {
+  seat: number;
+  zone: 'setup' | 'hand' | 'up' | 'down';
+  /** false when the table has never met this situation and a rule of thumb decides */
+  known: boolean;
+  /** only one move is considered */
+  forced: boolean;
+  /** the few facts the strategy table is looked up by */
+  sees: { name: string; value: string }[];
+  /** one entry per legal move, in the order of `GameView.moves` */
+  moves: { i: number; cand: boolean; raw: number; p: number }[];
+}
+
 /** How often each face-up set could be chosen and was chosen (order of `faceupSets()`). */
 export interface ChoiceBatch {
   players: number;

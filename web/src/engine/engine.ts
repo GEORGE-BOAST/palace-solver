@@ -6,6 +6,7 @@ import type {
   FaceupBatch,
   HandEvaluation,
   SpotBatch,
+  Thinking,
 } from './types';
 
 interface Exports {
@@ -20,6 +21,7 @@ interface Exports {
   pal_apply(h: number, index: number): number;
   pal_step(h: number, policy: number, samples: number): number;
   pal_evaluate(h: number, seat: number, samples: number): number;
+  pal_think(h: number): number;
   pal_faceup_batch(players: number, games: number, lo: number, hi: number): number;
   pal_choice_batch(players: number, deals: number, lo: number, hi: number): number;
   pal_spot_batch(players: number, games: number, lo: number, hi: number): number;
@@ -129,6 +131,11 @@ export class PalaceEngine {
     return this.json(
       this.x.pal_eval_hand(players, packed, samples, seed >>> 0, Math.floor(seed / 2 ** 32)),
     );
+  }
+
+  /** The facts the table strategy looks at and its weight for every legal move. */
+  think(game: number): Thinking {
+    return this.json(this.x.pal_think(game));
   }
 
   /** Which face-up set the solver's strategy chooses, over `deals` random deals. */

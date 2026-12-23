@@ -7,6 +7,7 @@ import type {
   GameView,
   HandEvaluation,
   SpotBatch,
+  Thinking,
 } from './types';
 
 /** Requests the page sends to the engine worker, and what each one answers. */
@@ -28,6 +29,7 @@ export interface Api {
     result: { event: GameEvent; view: GameView };
   };
   evaluate: { args: { game: number; seat: number; samples: number }; result: Evaluation };
+  think: { args: { game: number }; result: Thinking };
   faceupBatch: { args: { players: number; games: number; seed: number }; result: FaceupBatch };
   choiceBatch: { args: { players: number; deals: number; seed: number }; result: ChoiceBatch };
   spotBatch: { args: { players: number; games: number; seed: number }; result: SpotBatch };
@@ -78,6 +80,8 @@ export async function handle(
     }
     case 'evaluate':
       return engine.evaluate(req.args.game, req.args.seat, req.args.samples);
+    case 'think':
+      return engine.think(req.args.game);
     case 'faceupBatch': {
       const { players, games, seed } = req.args;
       if (!engine.hasTable(players)) throw new EngineError('strategy table not loaded');

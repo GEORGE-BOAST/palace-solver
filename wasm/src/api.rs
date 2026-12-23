@@ -1,6 +1,6 @@
 //! Game sessions for the browser UI: seat-filtered views, legal moves with labels,
 //! built-in players, and move grading (the same numbers as `palace play`).
-use palace::abs::CoarseAbs;
+use palace::abs::{Abstraction, CoarseAbs};
 use palace::engine::*;
 use palace::policy::*;
 use palace::search::*;
@@ -356,6 +356,158 @@ impl Game {
             let loss = d * scale;
             let g = grade(loss, d > 2.0 * se);
             let _ = write!(o, "{{\"i\":{},\"win\":{:.2},\"loss\":{:.2},\"se\":{:.2},\"grade\":{}}}", i, 100.0 * win_prob(ru, e.mean(i)), loss, se * scale, g);
+        }
+        o.push_str("]}");
+        Ok(o)
+    }
+}
+
+/// One line of "what the solver looks at": a name and the value it sees.
+fn seen(o: &mut String, first: &mut bool, name: &str, value: &str) {
+    if !*first {
+        o.push(',');
+    }
+    *first = false;
+    let _ = write!(o, "{{\"name\":\"{}\",\"value\":\"{}\"}}", name, value);
+}
+
+impl Game {
+    /// How the table strategy sees the position of the seat to act, for the web app's
+    /// explainer. `sees` lists the few facts the strategy table is indexed by (the same
+    /// buckets as `palace::abs::CoarseAbs`; everything else about the position is
+    /// ignored). `moves` has one entry per legal move, in the order of `view`: whether
+    /// the solver considers it at all (`cand`), the probability stored in the table
+    /// (`raw`) and the probability it actually plays it with after small values are
+    /// dropped (`p`). `known` is false when the table has never met the situation and a
+    /// simple rule of thumb decides instead.
+    pub fn think(&self) -> Result<String, &'static str> {
+        if self.s.is_over() {
+            return Err("game is over");
+        }
+        let (ru, s) = (&self.ru, &self.s);
+        let seat = s.turn as usize;
+        let n = ru.n_players;
+        let mut legal = Moves::new();
+        s.legal(ru, &mut legal);
+        let bp = TablePolicy { table: self.table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
+        let mut cand = Moves::new();
+        let mut p = [0f32; 72];
+        let known = bp.strategy(ru, s, &mut cand, &mut p);
+        let mut raw = [0f32; 72];
+        let mut c2 = Moves::new();
+        let key = CoarseAbs.key_actions(ru, s, &mut c2);
+        if cand.n == 1 {
+            raw[0] = 1.0;
+        } else if !self.table.average(key, &mut raw[..cand.n]) {
+            raw[..cand.n].copy_from_slice(&p[..cand.n]);
+        }
+
+        let zone = match (s.stage, s.zone(seat)) {
+            (SETUP, _) => "setup",
+            (_, Zone::Hand) => "hand",
+            (_, Zone::Up) => "up",
+            _ => "down",
+        };
+        let mut o = String::with_capacity(1024);
+        let _ = write!(o, "{{\"seat\":{},\"zone\":\"{}\",\"known\":{},\"forced\":{},\"sees\":[", seat, zone, known, cand.n == 1);
+        let mut first = true;
+        let demand = if s.eff < 0 || s.eff as usize == R2 {
+            "nothing to beat"
+        } else if s.eff as usize == R7 {
+            "7 or lower"
+        } else if s.eff <= 10 {
+            "a card up to a queen"
+        } else {
+            "a king or an ace"
+        };
+        let context = |o: &mut String, first: &mut bool| {
+            let pile = match s.pile_n {
+                0 => "empty",
+                1..=3 => "small (1 to 3 cards)",
+                4..=8 => "medium (4 to 8 cards)",
+                _ => "large (9 or more cards)",
+            };
+            seen(o, first, "Pile size", pile);
+            seen(o, first, "A 2, 3 or 10 in the pile", if palace::abs::pile_goodies(ru, s) > 0 { "yes" } else { "no" });
+            let next = (seat + 1) % n;
+            let status = match s.zone(next) {
+                Zone::Hand if s.hand_n[next] > 3 => "holds more than 3 cards",
+                Zone::Hand => "holds 3 cards or fewer",
+                Zone::Up => "is on their face-up cards",
+                _ => "is on their face-down cards",
+            };
+            seen(o, first, "Next player", status);
+            if n > 2 {
+                let mut danger = 0;
+                for d in 2..n {
+                    danger = danger.max(match s.zone((seat + d) % n) {
+                        Zone::Hand => 0,
+                        Zone::Up => 1,
+                        _ => 2,
+                    });
+                }
+                seen(o, first, "Closest other player", ["still has a hand", "is on face-up cards", "is on face-down cards"][danger]);
+            }
+        };
+        match zone {
+            "setup" => {
+                let names = palace::abs::CLASS_NAMES;
+                let mut groups = [0u8; 9];
+                for r in 0..NR {
+                    groups[palace::abs::card_class(ru, r)] += s.hand[seat][r];
+                }
+                let mut text = String::new();
+                for (g, c) in groups.iter().enumerate() {
+                    for _ in 0..*c {
+                        if !text.is_empty() {
+                            text.push_str(", ");
+                        }
+                        text.push_str(names[g]);
+                    }
+                }
+                seen(&mut o, &mut first, "The six cards, by group", &text);
+                seen(&mut o, &mut first, "Number of players", &n.to_string());
+            }
+            "hand" => {
+                let mut low = None;
+                for r in 0..NR {
+                    if s.hand[seat][r] > 0 && !ru.is_special(r) && s.can_play(ru, r) {
+                        low = Some(r);
+                        break;
+                    }
+                }
+                const RANKS: [&str; 13] = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+                seen(&mut o, &mut first, "Lowest ordinary card it can play", low.map_or("none", |r| RANKS[r]));
+                seen(&mut o, &mut first, "The pile asks for", demand);
+                let hand = match s.hand_n[seat] {
+                    1..=2 => "1 or 2 cards",
+                    3 => "3 cards",
+                    4..=6 => "4 to 6 cards",
+                    _ => "7 or more cards",
+                };
+                seen(&mut o, &mut first, "Hand size", hand);
+                let deck = match s.deck_n {
+                    0 => "empty",
+                    1..=12 => "low (1 to 12 cards)",
+                    _ => "plenty (13 or more)",
+                };
+                seen(&mut o, &mut first, "Deck", deck);
+                context(&mut o, &mut first);
+            }
+            "up" => {
+                seen(&mut o, &mut first, "The pile asks for", demand);
+                context(&mut o, &mut first);
+            }
+            _ => {}
+        }
+        o.push_str("],\"moves\":[");
+        for i in 0..legal.n {
+            if i > 0 {
+                o.push(',');
+            }
+            let at = cand.as_slice().iter().position(|a| *a == legal.a[i]);
+            let (r, q) = at.map_or((0.0, 0.0), |k| (raw[k], p[k]));
+            let _ = write!(o, "{{\"i\":{},\"cand\":{},\"raw\":{:.4},\"p\":{:.4}}}", i, at.is_some(), r, q);
         }
         o.push_str("]}");
         Ok(o)
@@ -801,5 +953,26 @@ mod tests {
             }
         }
         assert!(avail[low] > 0.0 && chosen[low] / avail[low] < 0.2);
+    }
+
+    #[test]
+    fn think_probabilities_cover_the_legal_moves() {
+        let mut g = Game::new(2, 11, table(2));
+        let mut rng = Rng::new(5);
+        let mut decisions = 0;
+        while !g.s.is_over() && decisions < 300 {
+            let json = g.think().unwrap();
+            let mut legal = Moves::new();
+            g.s.legal(&g.ru, &mut legal);
+            assert_eq!(json.matches("\"i\":").count(), legal.n);
+            // the played probabilities add up to one
+            let total: f64 = json.split("\"p\":").skip(1).map(|t| t[..t.find('}').unwrap()].parse::<f64>().unwrap()).sum();
+            assert!((total - 1.0).abs() < 0.01, "{}", json);
+            assert!(json.contains("\"sees\":["));
+            let a = legal.a[rng.below(legal.n as u32) as usize];
+            g.apply_action(a);
+            decisions += 1;
+        }
+        assert!(decisions > 20);
     }
 }

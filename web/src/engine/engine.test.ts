@@ -153,6 +153,22 @@ describe('face-up tools', () => {
     expect(s.freq.every((f, i) => f <= s.avail[i]! * 1.001 + 0.01)).toBe(true);
   });
 
+  it('shows how the table strategy sees a position', () => {
+    const g = engine.newGame(2, 21);
+    for (let k = 0; k < 40; k++) {
+      const turn = engine.view(g, -1).turn;
+      const v = engine.view(g, turn);
+      if (v.stage === 'over') break;
+      const t = engine.think(g);
+      expect(t.seat).toBe(turn);
+      expect(t.moves).toHaveLength(v.moves!.length);
+      expect(sum(t.moves.map((m) => m.p))).toBeCloseTo(1, 2);
+      expect(t.moves.every((m) => m.cand || m.p === 0)).toBe(true);
+      if (t.zone === 'hand') expect(t.sees.map((s) => s.name)).toContain('The pile asks for');
+      engine.step(g, 0, 0);
+    }
+  });
+
   it('values every split of six given cards', () => {
     // 3 3 2 10 5 J
     const e = engine.evalHand(2, [1, 1, 0, 8, 3, 9], 40, 5);

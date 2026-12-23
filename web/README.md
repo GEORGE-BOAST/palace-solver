@@ -21,6 +21,9 @@ server; `dist/` is a plain static site.
     solver picks it.
   - _In-play spots_: columns are what the pile demands, rows are the move, cells are how
     often the solver makes that move when it is legal, with or without cards left in the deck.
+- **How it works**: the three ideas behind the solver in plain words, and a live game seen
+  through its eyes: the few facts its strategy table looks at, how often the table plays
+  each move, and the win chance its look-ahead finds for each move.
 
 The Study page opens with results saved in `public/study/` (made by `pnpm study:bake`,
 which plays the simulations with Node). Each file is tied to the exact strategy table it

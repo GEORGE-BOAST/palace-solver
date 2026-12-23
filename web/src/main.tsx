@@ -8,10 +8,11 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { Eye, Gamepad2, Layers3 } from 'lucide-react';
+import { Eye, Gamepad2, Brain, Layers3 } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { queryClient } from './lib/query';
+import { HowPage } from './routes/HowPage';
 import { FaceupPage } from './routes/FaceupPage';
 import { PlayPage } from './routes/PlayPage';
 import { RulesSheet } from './routes/RulesSheet';
@@ -39,6 +40,10 @@ function Shell() {
             <Link to="/faceup" className={tab} data-testid="nav-faceup">
               <Layers3 className="hidden size-4 min-[420px]:block" /> Study
             </Link>
+            <Link to="/how" className={tab} data-testid="nav-how">
+              <Brain className="hidden size-4 min-[520px]:block" /> How
+              <span className="hidden sm:inline">it works</span>
+            </Link>
           </nav>
           <RulesSheet />
         </div>
@@ -55,6 +60,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/', component: PlayPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/watch', component: WatchPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/faceup', component: FaceupPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/how', component: HowPage }),
 ]);
 
 // hash URLs (#/watch) work on any static host without rewrite rules

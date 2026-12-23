@@ -157,6 +157,13 @@ pub extern "C" fn pal_evaluate(h: u32, seat: u32, samples: u32) -> u32 {
     with_game(h, |g| g.evaluate(seat as usize, samples as usize))
 }
 
+/// How the table strategy sees the position of the seat to act: the facts it looks at
+/// and its probability for every legal move (see `api::Game::think`).
+#[no_mangle]
+pub extern "C" fn pal_think(h: u32) -> u32 {
+    with_game(h, |g| g.think())
+}
+
 fn table_for(c: &Ctx, players: u32) -> Option<&'static palace::table::Table> {
     if (2..=4).contains(&players) {
         c.tables[players as usize]
