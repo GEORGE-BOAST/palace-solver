@@ -1,5 +1,6 @@
 import { engineClient, randomSeed, tableId } from '../engine/client';
 import { queryClient, tableQuery } from './query';
+import { snapshot } from './snapshot';
 import { Store } from './store';
 
 export const SPOT_ROWS = 14;
@@ -110,6 +111,22 @@ export class SpotController {
       error: null,
       target: Math.max(SPOT_ROUND, Math.ceil((totals.games + 1) / SPOT_ROUND) * SPOT_ROUND),
     });
+  }
+
+  /** As `FaceupController.open`: saved results first, simulate only if there are none. */
+  async open(players: number): Promise<void> {
+    this.setPlayers(players);
+    const gen = this.generation;
+    const snap = await snapshot(players);
+    if (gen !== this.generation) return;
+    const s = snap?.spots;
+    if (s && s.freq?.length === CELLS && s.games > this.store.get().totals.games) {
+      this.store.set({
+        totals: { games: s.games, freq: s.freq, avail: s.avail },
+        target: Math.max(SPOT_ROUND, Math.ceil((s.games + 1) / SPOT_ROUND) * SPOT_ROUND),
+      });
+    }
+    if (this.store.get().totals.games < SPOT_ROUND) void this.start();
   }
 
   stop(): void {

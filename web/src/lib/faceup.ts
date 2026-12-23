@@ -1,5 +1,6 @@
 import { engineClient, randomSeed, tableId } from '../engine/client';
 import { queryClient, tableQuery } from './query';
+import { snapshot } from './snapshot';
 import { Store } from './store';
 
 /** Every set of three face-up cards as sorted ranks [a, b, c], in the engine's order. */
@@ -189,6 +190,33 @@ export class FaceupController {
     const { players } = this.store.get();
     save(players, emptyTotals());
     this.store.set({ totals: emptyTotals(), running: false, target: ROUND });
+  }
+
+  /**
+   * Show this player count: what this browser has saved, or the results shipped with the
+   * app if those cover more games, and simulate a first round if there is neither.
+   */
+  async open(players: number): Promise<void> {
+    this.setPlayers(players);
+    const gen = this.generation;
+    const snap = await snapshot(players);
+    if (gen !== this.generation) return;
+    const f = snap?.faceup;
+    if (f && f.wins?.length === SETS.length && f.games > this.store.get().totals.games) {
+      const totals: Totals = {
+        games: f.games,
+        wins: f.wins,
+        draws: f.draws,
+        deals: f.deals,
+        avail: f.avail,
+        chosen: f.chosen,
+      };
+      this.store.set({
+        totals,
+        target: Math.max(ROUND, Math.ceil((f.games + 1) / ROUND) * ROUND),
+      });
+    }
+    if (this.store.get().totals.games < ROUND) void this.start();
   }
 
   /** Run until the target is reached; if it already is, go one round further. */

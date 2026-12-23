@@ -14,6 +14,7 @@ import {
   ROUND,
   type SetRow,
 } from '../lib/faceup';
+import { queryClient, tableQuery } from '../lib/query';
 import { useSettings } from '../lib/settings';
 import { SpotGrid } from './SpotGrid';
 import { useStore } from '../lib/store';
@@ -95,8 +96,10 @@ function SixCards({ players }: { players: number }) {
   const ready = six.length === 6;
   const result = useQuery({
     queryKey: ['eval-hand', players, six.join('.'), samples],
-    queryFn: () =>
-      engineClient().call('evalHand', { players, ranks: six, samples, seed: randomSeed() }),
+    queryFn: async () => {
+      await queryClient.ensureQueryData(tableQuery(players));
+      return engineClient().call('evalHand', { players, ranks: six, samples, seed: randomSeed() });
+    },
     enabled: ready,
     staleTime: Infinity,
   });
@@ -227,8 +230,9 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
   const values = ranked.map(value).filter((v): v is number => v !== null);
   const lo = metric === 'win' ? Math.min(...values) : 0;
   const hi = Math.max(...values, lo + 1e-6);
-  const find = (x: number, y: number) =>
-    byKey.get([anchor, x, y].toSorted((a, b) => a - b).join('-'))!;
+  const findWith = (a: number, x: number, y: number) =>
+    byKey.get([a, x, y].toSorted((p, q) => p - q).join('-'))!;
+  const find = (x: number, y: number) => findWith(anchor, x, y);
   const heat = (v: number | null) =>
     v === null
       ? '#20262a'
@@ -262,7 +266,40 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
             'Percent of random six-card deals in which you could choose this set.'}
         </p>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1" role="group" aria-label="Fixed card">
+      <p className="mt-3 text-xs text-felt-300">
+        All 455 sets at once: one small grid per fixed card, laid out like the large grid below
+        (rows and columns are the other two cards, ace first). Tap one to enlarge it.
+      </p>
+      <div
+        className="mt-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))] gap-2"
+        data-testid="set-overview"
+      >
+        {HIGH_TO_LOW.map((a) => (
+          <button
+            key={a}
+            type="button"
+            aria-pressed={anchor === a}
+            aria-label={`Sets with a ${rankName(a)}`}
+            data-testid={`overview-${a}`}
+            onClick={() => setAnchor(a)}
+            className="rounded-lg p-1 ring-1 ring-white/15 ring-inset hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold aria-pressed:bg-white/10 aria-pressed:ring-2 aria-pressed:ring-gold"
+          >
+            <span className="block pb-0.5 text-left text-xs font-bold">{rankName(a)} +</span>
+            <span className="grid grid-cols-[repeat(13,1fr)] gap-px" aria-hidden="true">
+              {HIGH_TO_LOW.map((x) =>
+                HIGH_TO_LOW.map((y) => (
+                  <span
+                    key={`${x}-${y}`}
+                    className="aspect-square rounded-[1px]"
+                    style={{ backgroundColor: heat(value(findWith(a, x, y).row)) }}
+                  />
+                )),
+              )}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-1" role="group" aria-label="Fixed card">
         <span className="mr-1 text-sm">With a</span>
         {HIGH_TO_LOW.map((r) => (
           <button
@@ -368,9 +405,8 @@ function SetRanking({ players }: { players: number }) {
   const [all, setAll] = useState(false);
 
   useEffect(() => {
-    faceupController.setPlayers(players);
-    // fill in a first round straight away; further rounds are on request
-    if (faceupController.store.get().totals.games < ROUND) void faceupController.start();
+    // saved results if there are any, otherwise a first round straight away
+    void faceupController.open(players);
     return () => faceupController.stop();
   }, [players]);
 

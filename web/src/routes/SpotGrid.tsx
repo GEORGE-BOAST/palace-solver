@@ -38,8 +38,7 @@ export function SpotGrid({ players }: { players: number }) {
   const [picked, setPicked] = useState<[number, number] | null>(null);
 
   useEffect(() => {
-    spotController.setPlayers(players);
-    if (spotController.store.get().totals.games < SPOT_ROUND) void spotController.start();
+    void spotController.open(players);
     return () => spotController.stop();
   }, [players]);
 

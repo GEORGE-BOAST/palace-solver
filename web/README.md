@@ -22,6 +22,11 @@ server; `dist/` is a plain static site.
   - _In-play spots_: columns are what the pile demands, rows are the move, cells are how
     often the solver makes that move when it is legal, with or without cards left in the deck.
 
+The Study page opens with results saved in `public/study/` (made by `pnpm study:bake`,
+which plays the simulations with Node). Each file is tied to the exact strategy table it
+came from by the hash in its name, so after the solver's tables change the old results
+are ignored, the page simulates live again, and `pnpm study:bake` makes fresh ones.
+
 ## Requirements
 
 - Node 20+ and [pnpm](https://pnpm.io)

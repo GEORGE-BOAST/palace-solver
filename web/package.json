@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "study:bake": "node scripts/bake-study.mjs",
     "assets": "node scripts/prepare-assets.mjs",
     "predev": "node scripts/prepare-assets.mjs",
     "dev": "vite",

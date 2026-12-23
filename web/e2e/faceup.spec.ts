@@ -10,8 +10,10 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
   const progress = page.getByTestId('rank-progress');
   await expect(progress).not.toHaveAttribute('data-games', '0', { timeout: 60_000 });
   await expect(page.getByText('455 of 455 sets')).toBeVisible();
-  await page.getByTestId('rank-toggle').click();
-  await expect(page.getByTestId('rank-toggle')).toHaveText(/Simulate/);
+  // with saved results nothing runs until asked; without them a first round is under way
+  const toggle = page.getByTestId('rank-toggle');
+  if ((await toggle.textContent())?.includes('Pause')) await toggle.click();
+  await expect(toggle).toHaveText(/Simulate/);
 
   // "is 3-3-10 better than 2-3-10?": filter to the sets holding a 3 and a 10
   await page.getByTestId('need-add-1').click();
@@ -27,6 +29,10 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
   await expect(page.getByTestId('grid-detail')).toContainText(/of 455 sets/);
   await page.getByTestId('anchor-12').click();
   await expect(page.getByRole('button', { name: /^A, A, A:/ })).toBeVisible();
+  // all 455 sets at once: one small grid per fixed card, which also picks the large grid
+  await expect(page.getByTestId('set-overview').getByRole('button')).toHaveCount(13);
+  await page.getByTestId('overview-0').click();
+  await expect(page.getByRole('button', { name: /^2, 2, 2:/ })).toBeVisible();
 
   // weights, as on a strategy chart: how often the solver picks each set when it can
   await page.getByRole('radio', { name: 'Solver picks it' }).click();

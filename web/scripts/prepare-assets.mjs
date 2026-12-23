@@ -1,7 +1,8 @@
 // Builds the wasm engine and copies it and the strategy tables into the app.
 //   src/engine/generated/palace.wasm      (imported by the worker, hashed by Vite)
 //   public/strategy/blueprint-Np.<hash>.bin (content-hashed so they can be cached forever)
-//   src/engine/generated/manifest.json     (which table file belongs to which player count)
+//   src/engine/generated/manifest.json     (which table file, and which saved Study results,
+//                                           belong to which player count)
 // Set SKIP_WASM_BUILD=1 to reuse an existing palace.wasm (for machines without Rust).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -44,6 +45,7 @@ if (process.env.SKIP_WASM_BUILD === '1' && fs.existsSync(wasmOut)) {
 fs.rmSync(publicStrategy, { recursive: true, force: true });
 fs.mkdirSync(publicStrategy, { recursive: true });
 const tables = {};
+const study = {};
 for (const n of [2, 3, 4]) {
   const src = path.join(repo, `strategy/blueprint-${n}p.bin`);
   const bytes = fs.readFileSync(src);
@@ -51,8 +53,14 @@ for (const n of [2, 3, 4]) {
   const name = `blueprint-${n}p.${hash}.bin`;
   fs.writeFileSync(path.join(publicStrategy, name), bytes);
   tables[n] = `strategy/${name}`;
+  // saved Study results made from exactly this table (see scripts/bake-study.mjs)
+  const saved = `study/study-${n}p.${hash}.json`;
+  if (fs.existsSync(path.join(web, 'public', saved))) study[n] = saved;
 }
-fs.writeFileSync(path.join(generated, 'manifest.json'), JSON.stringify({ tables }, null, 2) + '\n');
+fs.writeFileSync(
+  path.join(generated, 'manifest.json'),
+  JSON.stringify({ tables, study }, null, 2) + '\n',
+);
 console.log(
   `prepare-assets: palace.wasm (${(fs.statSync(wasmOut).size / 1024).toFixed(0)} kB) and ${Object.keys(tables).length} strategy tables ready`,
 );
