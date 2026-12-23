@@ -4,3 +4,18 @@
     24002560 / 120000000 games  288s  (83468 games/s)
     30003200 / 120000000 games  366s  (81978 games/s)
     36003840 / 120000000 games  435s  (82692 games/s)
+    42000385 / 120000000 games  514s  (81731 games/s)
+    48013314 / 120000000 games  608s  (78961 games/s)
+    54009856 / 120000000 games  682s  (79195 games/s)
+    60002306 / 120000000 games  766s  (78361 games/s)
+    66002944 / 120000000 games  859s  (76814 games/s)
+    72007680 / 120000000 games  970s  (74268 games/s)
+    78000128 / 120000000 games  1039s  (75092 games/s)
+    84000768 / 120000000 games  1094s  (76782 games/s)
+    90001408 / 120000000 games  1143s  (78769 games/s)
+    96002049 / 120000000 games  1188s  (80794 games/s)
+   102002690 / 120000000 games  1231s  (82884 games/s)
+   108003328 / 120000000 games  1270s  (85044 games/s)
+   114003969 / 120000000 games  1317s  (86570 games/s)
+trained 120000000 games in 1375s; 237578 info sets
+saved 228677 info sets to strategy/blueprint-3p.new.bin

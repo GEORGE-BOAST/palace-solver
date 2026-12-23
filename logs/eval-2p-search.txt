@@ -1,2 +1,3 @@
 2 players, hero = solver + 80-rollout search (115430 info sets). Chance level is 50.0%.
   vs casual-heuristic   65.7%  (95% CI 63.3-68.1%, 1500 games, 0.3% unfinished, avg 121 turns)
+  vs solver             74.1%  (95% CI 71.8-76.2%, 1500 games, 0.0% unfinished, avg 178 turns)

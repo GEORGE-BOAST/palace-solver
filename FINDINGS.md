@@ -1,0 +1,212 @@
+# Palace: what the solver found
+
+All numbers are for the house rules in [README.md](README.md). "Points" always means
+percentage points of win chance. Raw output for every figure is in `logs/`.
+
+## The short version
+
+1. **Face-up cards: 10 first, then ace or 3, then king or 2, then the highest of the
+   rest.** Never keep a 10 in hand in preference to putting it face-up, and never put a
+   4, 5 or 6 face-up if you can avoid it.
+2. **Play your lowest ordinary card, all copies of it.** Keep 2s, 3s and 10s until you
+   have no ordinary card to play.
+3. **When you must use a special, use the 2 first, then the 3, and the 10 last.** Do not
+   burn a big pile with a 10 if you can simply play onto it.
+4. **Do not pick up the pile by choice once the deck is getting low (12 or fewer) and
+   never once it is empty.** That is the most expensive common mistake: 4 to 12 points
+   while the deck is low, 10 to 26 points once it is gone.
+5. **Early in a two-player game (plenty of deck left) picking up is roughly free**, and
+   there are two spots where it is right: rather than spend an ace, and rather than spend
+   your only playable card when that card is a 10 on a small pile.
+6. **Play aces one at a time** in a two-player game.
+7. **Do not "block" with your highest card when the opponent is nearly out.** Keep
+   playing the lowest card. Blocking was the worst rule tested.
+8. **Nothing you do in the first half of the deck matters much.** Almost every early
+   decision is worth less than half a point. The game is decided by how you handle the
+   last dozen cards of the deck and the endgame, and by which cards you put face-up.
+
+Following rules 1 to 6 exactly takes a casual player from 50% to 58% against another
+casual player in a two-player game (table below).
+
+## How strong is the solver?
+
+Win rate over 40,000 games each, solver in rotating seats, every other seat played by the
+named baseline. 95% confidence intervals in brackets.
+
+| Players | Chance | vs random | vs lowest-card | vs casual heuristic |
+| --- | --- | --- | --- | --- |
+| 2 | 50.0% | 99.6% (99.5-99.6) | 82.9% (82.5-83.2) | 63.9% (63.4-64.4) |
+| 3 | 33.3% | 97.0% (96.8-97.1) | 57.0% (56.5-57.5) | 38.7% (38.2-39.2) |
+| 4 | 25.0% | 87.5% (87.2-87.8) | 42.4% (41.9-42.8) | 28.9% (28.5-29.4) |
+
+That is the strategy table on its own (`logs/eval-*.txt`). The baselines are: random
+legal moves; always the lowest card (which wastes 2s and 3s); and a casual heuristic that
+puts 10/2/3 and high cards face-up, plays the lowest ordinary card, saves specials and
+never picks up by choice.
+
+Adding look-ahead at decision time (sample the hidden cards from what has been seen, play
+each move out 80 times with the table strategy) is clearly stronger in the two-player
+game: it beat the plain table **74.1%** of the time (71.8-76.2, 1,500 games) and the
+casual heuristic 65.7% (63.3-68.1). This search player is what grades your moves in
+practice mode. It was measured for two players only.
+
+With three or four players the edge over casual opponents is smaller. Part of that is
+real (one player controls less of the game) and part is that the multi-player tables are
+less refined.
+
+## Which cards to put face-up
+
+For 3,000 random two-player deals every possible choice was played out 300 times. The
+table shows the gain from putting the row card face-up and keeping the column card in
+hand, rather than the other way round (`logs/study-setup-2p.txt`).
+
+| face-up \ in hand | 2 | 3 | 10 | 7 | A | K | Q/J | 8/9 | 4-6 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **10** | +13.9 | +10.5 | . | +18.5 | +10.7 | +14.4 | +17.0 | +19.6 | +22.5 |
+| **A** | +3.5 | 0.0 | -10.7 | +7.5 | . | +3.2 | +6.0 | +8.6 | +12.0 |
+| **3** | +3.7 | . | -10.5 | +7.5 | 0.0 | +3.5 | +6.1 | +8.8 | +12.1 |
+| **K** | +0.3 | -3.5 | -14.4 | +4.1 | -3.2 | . | +2.8 | +5.2 | +8.5 |
+| **2** | . | -3.7 | -13.9 | +4.0 | -3.5 | -0.3 | +2.5 | +5.2 | +8.6 |
+| **Q/J** | -2.5 | -6.1 | -17.0 | +1.4 | -6.0 | -2.8 | . | +2.4 | +5.6 |
+| **7** | -4.0 | -7.5 | -18.5 | . | -7.5 | -4.1 | -1.4 | +1.2 | +4.3 |
+| **8/9** | -5.2 | -8.8 | -19.6 | -1.2 | -8.6 | -5.2 | -2.4 | . | +3.1 |
+
+- A face-up 10 is worth 10 to 22 points more than any other use of that slot. It is by
+  far the biggest single decision in the game.
+- Ace and 3 are equal second. King and 2 are equal third: a 2 is slightly *more* useful
+  in your hand than face-up, which is the one place the common "10, 2, 3" habit is wrong.
+- A 7 is a poor face-up card (below queens and jacks) because it is hard to play late.
+- "Keep the specials in hand and put high cards face-up" costs about 13 points per game
+  compared with a good order. "Just the highest cards by face value" costs about 5.
+- The best fixed order found, **10, A, 3, K, 2, then highest**, loses nothing measurable
+  to choosing deal by deal (1.66 vs 1.64 points, both inflated equally by noise). The
+  casual 10, 2, 3 order is about 0.25 points worse.
+- With three and four players the order is the same at the top (10, then A/3, then 2/K);
+  the differences shrink (a face-up 10 is worth about 8 to 15 points with three players)
+  and the table's deal-by-deal choice beats any fixed order by 0.4 points (three players)
+  and about 2 points (four players), so a fixed order is a rougher guide there.
+
+## Rules of thumb and what each is worth
+
+Each rule was added to a rule-following player and played 40,000 games against the casual
+heuristic and against the solver's table (`logs/ladder-*.txt`). Intervals are about
+plus or minus 0.5 points, so single steps smaller than that are not significant.
+
+Two players:
+
+| Rule set | vs casual | vs solver table |
+| --- | --- | --- |
+| 0. Casual baseline | 50.1% | 36.5% |
+| 1. + face-up order 10, A, 3, K, 2, then high cards | 51.0% | 37.0% |
+| 2. + forced to use a special: 2 first, then 3, 10 last (never "10 first on a big pile") | 53.6% | 42.2% |
+| 3. + last hand cards all the same special: play them together | 54.0% | 41.9% |
+| 4. + play aces one at a time | 55.2% | 43.4% |
+| 5. + while 7 or more cards remain in the deck: pick up a pile of 8 or fewer rather than play an ace | 57.8% | 44.8% |
+| 6. + only a 10 can be played, pile of 8 or fewer, deck not empty: pick up and keep the 10 | 58.2% | 46.9% |
+
+Things that were tested on top of rule set 6 and made it worse (two players):
+
+| Change | vs casual | vs solver table |
+| --- | --- | --- |
+| Opponent nearly out: play your highest card instead of your lowest | -12.6 | -11.2 |
+| Burn any pile of 9+ with a 10 even when you could play normally | -0.9 | -3.2 |
+| Spend a 2 or 3 before an ace | -1.6 | -1.3 |
+| Rule 6 for any pile size | -0.9 | -2.6 |
+| Early: pick up any pile of 8 or fewer that holds a 2, 3 or 10 | -1.3 | -1.6 |
+| Early: pick up any pile of 3 or fewer that holds a 2, 3 or 10 | -0.3 | -1.1 |
+| Go back to playing aces together | -2.5 | -2.2 |
+
+In an earlier run, picking up any small pile holding a special for as long as the deck
+lasted (not only early) lost about 13 points.
+
+Three and four players: rules 1 and 2 still help (three players: 33.2% to 35.8% against
+casual opponents; four players: 24.9% to 26.3%). Rules 4, 5 and 6, the ace-splitting and
+pick-up rules, made no measurable difference (slightly negative with four players), no
+wider pick-up variant helped, and the widest ones lost 2.5 to 5 points. With more players,
+do not pick up by choice at all.
+
+## When is picking up the pile right?
+
+From 32,759 decisions sampled from two-player solver games, each option played out 250
+times (`logs/study-play-2p.txt`). Gain of playing your lowest card over picking up:
+
+| Deck left | Typical gain from playing rather than picking up |
+| --- | --- |
+| 13 or more | about -0.2 to +0.9 points for cards up to a queen, about zero for a king; **-0.5 to -1.1 when the card you would have to play is an ace** |
+| 1 to 12 | +2 to +12 points, more the bigger the pile (aces: 0 to +6) |
+| empty | +6 to +26 points |
+
+- A 2, 3 or 10 sitting in the pile barely changes these numbers. Early on it moves the
+  answer by a fraction of a point either way; later it never makes picking up right.
+  So "pick up early if the pile has good cards in it" is at best break-even, and the
+  rule versions of it tested above all lost slightly.
+- The useful early pick-up is the opposite idea: pick up to *avoid spending* an ace or
+  your only 10, not to collect what is in the pile.
+- With no ordinary card to play: early (13+ in deck) using a special and picking up are
+  about equal; with 1 to 12 left use the special (+2 to +7), except a lone 10 on a pile
+  of 8 or fewer where picking up is as good or slightly better; with the deck empty
+  always use the special (+7 to +27).
+- With three players picking up by choice costs about twice as much on average (9 points
+  per occasion against 4.5) and about 10.7 with four.
+
+## Holding special cards
+
+Gain from playing an ordinary card and keeping the special (two players):
+
+| | Overall | Deck 13+ | Deck 1 to 12 | Deck empty |
+| --- | --- | --- | --- | --- |
+| keep a 3 | +2.4 | 0 to +0.5 | +1 to +4 | +3 to +13 |
+| keep a 2 | +1.2 | -0.4 to +0.3 | 0 to +2.6 | +2 to +9 |
+| keep a 10 | +3.1 | +0.2 to +1.3 | +3.5 to +7 | +4.5 to +5.6 |
+
+(Ranges are across the rank of the ordinary card you would play instead, aces excluded;
+the low end is when that card is a king.)
+
+- The exception in the rollout numbers is when your only ordinary play is an ace: there
+  the 2 or 3 looked better by 0.5 to 3 points. As a blanket rule it did **not** hold up in
+  actual play (the "spend a 2 or 3 before an ace" row above lost), so treat it as
+  situational at most.
+- Holding both and forced to choose: the 2 or the 3 before the 10 (+2 to +4 points).
+  Between 2 and 3 the difference is small (use the 2 first mid-game).
+- A 10 is worth keeping even when the pile is big: playing an ordinary card onto a pile
+  of 9+ was 5 to 6 points better than burning it.
+
+## Pairs
+
+Playing all copies of your lowest card rather than one is worth +2.4 points for 4s to 6s
+and +1.6 for 8s and 9s while the deck is low, and more once it is empty. It makes no
+difference early. Jacks and queens are neutral. For kings and aces the one-at-a-time play
+was better by 1 to 2.6 points (two players), and the ace version is confirmed in the
+rule table above. With three and four players playing all copies is better overall
+(+3.6 and +4.2) and splitting aces showed no benefit.
+
+## What is proven and what is only measured
+
+**Proven (exactly computed):** only for the 8-card mini-game (`logs/exact.txt`).
+- CFR+ on the full game tree reaches exploitability 0.0005 game points after 200
+  iterations, i.e. an equilibrium to within 0.03 points of win chance. The game is worth
+  +0.43 game points to the first player at equilibrium (a large first-move advantage).
+- The same two self-play trainers used for the real game, given complete information
+  sets, converge to that equilibrium: 0.0001 (rollout version) and 0.0013 (fast
+  value-table version) from an exact best response.
+- In that mini-game the casual heuristic can be exploited for 0.107 game points
+  (5.4 points of win chance) and a table trained with the coarse abstraction for 0.083
+  (4.1 points). So the abstraction used for the real game is known to leave real money
+  on the table against a perfect opponent; the mini-game is dominated by card counting,
+  which the table cannot do.
+
+**Not proven, only measured (everything about the 52-card game):**
+- The two-player table is the output of regret-matching self-play in an abstracted game.
+  It is an approximation with no bound on how far it is from equilibrium. The fact that
+  the look-ahead player beats it 74% of the time shows it is far from unexploitable.
+- The look-ahead player is the strongest player here, but it has no guarantee either,
+  and its exploitability was not measured.
+- For three and four players no equilibrium guarantee exists even in principle. Those
+  results are strong heuristics from self-play, tested only against the baseline players.
+- The rule-of-thumb tables come from two kinds of evidence. The win-rate tables are
+  direct head-to-head measurements and are reliable for the opponents tested (casual
+  heuristic and solver table). The "gain per decision" numbers assume both players
+  continue with the solver's table strategy; where the two disagreed (spending a 2 or 3
+  before an ace) the head-to-head result is the one to trust.
+- All strategy advice is for these house rules. Changing what the 7, 3 or 10 does, or
+  disallowing voluntary pick-ups, would need retraining (`palace train`).

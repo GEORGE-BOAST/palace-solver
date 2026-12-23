@@ -1,4 +1,4 @@
-4 players, hero = solver (190484 info sets). Chance level is 25.0%.
-  vs random             87.4%  (95% CI 87.1-87.7%, 40000 games, 0.0% unfinished, avg 84 turns)
-  vs lowest-card        41.6%  (95% CI 41.1-42.1%, 40000 games, 0.0% unfinished, avg 62 turns)
-  vs casual-heuristic   27.6%  (95% CI 27.1-28.0%, 40000 games, 0.0% unfinished, avg 61 turns)
+4 players, hero = solver (199480 info sets). Chance level is 25.0%.
+  vs random             87.5%  (95% CI 87.2-87.8%, 40000 games, 0.0% unfinished, avg 84 turns)
+  vs lowest-card        42.4%  (95% CI 41.9-42.8%, 40000 games, 0.0% unfinished, avg 62 turns)
+  vs casual-heuristic   28.9%  (95% CI 28.5-29.4%, 40000 games, 0.0% unfinished, avg 61 turns)

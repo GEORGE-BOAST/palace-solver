@@ -1,0 +1,107 @@
+
+== Face-up selection (4 players, 1200 deals x 200 rollouts per option) ==
+Gain in win chance (percentage points) from putting the ROW card face-up and keeping the COLUMN card in hand, instead of the reverse:
+            2      3     10      7      A      K    Q/J    8/9    4-6
+     2      .   -0.5   -6.3   +2.2   -0.1   +1.4   +2.3   +3.0   +3.1
+     3   +0.5      .   -5.9   +2.8   +0.5   +1.7   +2.8   +3.3   +3.4
+    10   +6.3   +5.9      .   +8.4   +6.5   +7.7   +9.1   +9.5   +9.2
+     7   -2.2   -2.8   -8.4      .   -2.6   -1.2   +0.1   +0.8   +0.6
+     A   +0.1   -0.5   -6.5   +2.6      .   +1.3   +2.5   +3.2   +3.1
+     K   -1.4   -1.7   -7.7   +1.2   -1.3      .   +1.1   +1.8   +1.7
+   Q/J   -2.3   -2.8   -9.1   -0.1   -2.5   -1.1      .   +0.6   +0.6
+   8/9   -3.0   -3.3   -9.5   -0.8   -3.2   -1.8   -0.6      .   -0.0
+   4-6   -3.1   -3.4   -9.2   -0.6   -3.1   -1.7   -0.6   +0.0      .
+Face-up priority (average gain vs the other card types): 10 (+7.8)  >  3 (+1.1)  >  A (+0.7)  >  2 (+0.6)  >  K (-0.8)  >  7 (-1.9)  >  Q/J (-2.1)  >  4-6 (-2.7)  >  8/9 (-2.8)
+Cost of always following a fixed priority order, vs the best choice for each deal
+(the 'best' is picked from noisy estimates, so all costs are inflated by the same small amount; compare rows):
+  casual: 10, 2, 3, then highest                           5.62 +- 0.12 points
+  highest cards only (specials treated by face value)      6.69 +- 0.13 points
+  keep specials in hand: highest ordinary cards up         9.80 +- 0.19 points
+  2, 10, 3, then highest                                   5.62 +- 0.12 points
+  10, 2, A, 3, then highest                                5.60 +- 0.12 points
+  10, A, 2, 3, then highest                                5.60 +- 0.12 points
+  A, 10, 2, K, 3, then highest                             5.55 +- 0.12 points
+  10, 3, A, K, 2, then highest                             5.65 +- 0.12 points
+  10, 3, A, 2, K, then highest                             5.63 +- 0.12 points
+  10, A, 3, K, 2, then highest                             5.67 +- 0.12 points
+  10, A, 3, K, 2, Q/J, 7, 8/9, 4-6                         5.43 +- 0.12 points
+  2, 3, 10, then highest                                   5.68 +- 0.12 points
+  3, 2, 10, then highest                                   5.67 +- 0.12 points
+  solver table's own choice                                3.24 +- 0.10 points
+
+== In-play audit (4 players): 4449 hand-phase decisions sampled from solver self-play, 200 rollouts per move ==
+A player makes about 11.6 hand-phase decisions per game.
+Each line: situation | how often it comes up (% of hand-phase decisions) | average gain in win chance, in points, of the first option over the second (+- standard error)
+  A pair/trips: play all copies vs just one | lowest 4-6 | deck 1-12                            1.37%   +4.08 +- 0.59
+  A pair/trips: play all copies vs just one | lowest 4-6 | deck empty                           5.42%   +3.87 +- 0.51
+  A pair/trips: play all copies vs just one | lowest 8-9 | deck empty                           2.00%   +5.56 +- 1.19
+  A pair/trips: play all copies vs just one | lowest A | deck empty                             1.21%   +5.81 +- 2.45
+  A pair/trips: play all copies vs just one | lowest J-Q | deck empty                           2.97%   +5.43 +- 1.01
+  A pair/trips: play all copies vs just one | lowest K | deck empty                             1.33%   +4.69 +- 1.41
+  A pair/trips: play all copies vs just one | overall                                          17.73%   +4.16 +- 0.38
+  B play lowest card vs skip to next-lowest | deck 1-12                                        16.54%   +1.43 +- 0.16
+  B play lowest card vs skip to next-lowest | deck 13+                                          5.89%   +1.55 +- 0.26
+  B play lowest card vs skip to next-lowest | deck empty                                       25.67%   +1.56 +- 0.29
+  C have an ordinary play: play it vs use a 10 | lowest 4-6 | deck 1-12                         0.92%   +9.54 +- 0.97
+  C have an ordinary play: play it vs use a 10 | lowest J-Q | deck 1-12                         1.26%   +9.95 +- 0.81
+  C have an ordinary play: play it vs use a 10 | overall                                        6.83%   +8.38 +- 0.41
+  C have an ordinary play: play it vs use a 2 | lowest 4-6 | deck 1-12                          1.30%   +4.39 +- 0.61
+  C have an ordinary play: play it vs use a 2 | lowest 4-6 | deck empty                         3.89%   +2.28 +- 0.41
+  C have an ordinary play: play it vs use a 2 | lowest 8-9 | deck empty                         1.64%   +4.35 +- 1.43
+  C have an ordinary play: play it vs use a 2 | lowest A | deck empty                           1.15%   -0.27 +- 1.86
+  C have an ordinary play: play it vs use a 2 | lowest J-Q | deck 1-12                          0.92%   +1.80 +- 0.70
+  C have an ordinary play: play it vs use a 2 | lowest J-Q | deck empty                         1.93%   +3.37 +- 0.98
+  C have an ordinary play: play it vs use a 2 | lowest K | deck empty                           1.44%   +3.31 +- 2.14
+  C have an ordinary play: play it vs use a 2 | overall                                        16.36%   +2.85 +- 0.35
+  C have an ordinary play: play it vs use a 3 | lowest 4-6 | deck 1-12                          1.80%   +6.73 +- 0.63
+  C have an ordinary play: play it vs use a 3 | lowest 4-6 | deck empty                         4.36%   +4.19 +- 0.89
+  C have an ordinary play: play it vs use a 3 | lowest 8-9 | deck 1-12                          0.97%   +8.48 +- 1.08
+  C have an ordinary play: play it vs use a 3 | lowest 8-9 | deck empty                         2.09%   +7.81 +- 1.90
+  C have an ordinary play: play it vs use a 3 | lowest A | deck empty                           1.33%   +1.99 +- 1.36
+  C have an ordinary play: play it vs use a 3 | lowest J-Q | deck 1-12                          1.60%   +4.01 +- 0.58
+  C have an ordinary play: play it vs use a 3 | lowest J-Q | deck empty                         2.32%   +5.16 +- 1.55
+  C have an ordinary play: play it vs use a 3 | lowest K | deck 1-12                            0.90%   +1.46 +- 0.83
+  C have an ordinary play: play it vs use a 3 | lowest K | deck empty                           1.48%   +3.64 +- 1.69
+  C have an ordinary play: play it vs use a 3 | overall                                        19.73%   +4.87 +- 0.41
+  C3 opponent nearly out: ordinary play vs use a 2                                              6.65%   +3.34 +- 0.68
+  C3 opponent nearly out: ordinary play vs use a 3                                              7.22%   +4.69 +- 0.82
+  D voluntary pick-up: play lowest vs pick up | lowest 4-6 | pile 1-3 | deck 1-12               2.83%   +7.46 +- 0.57
+  D voluntary pick-up: play lowest vs pick up | lowest 4-6 | pile 1-3 | deck 13+                1.89%   +4.61 +- 0.57
+  D voluntary pick-up: play lowest vs pick up | lowest 4-6 | pile 1-3 | deck empty              5.06%   +6.73 +- 0.73
+  D voluntary pick-up: play lowest vs pick up | lowest 4-6 | pile 4-8 | deck 1-12               2.00%   +9.63 +- 0.79
+  D voluntary pick-up: play lowest vs pick up | lowest 4-6 | pile 4-8 | deck empty              2.25%  +10.21 +- 1.48
+  D voluntary pick-up: play lowest vs pick up | lowest 7 | pile 1-3 | deck empty                1.53%   +9.50 +- 1.93
+  D voluntary pick-up: play lowest vs pick up | lowest 8-9 | pile 1-3 | deck 1-12               1.46%   +7.32 +- 0.81
+  D voluntary pick-up: play lowest vs pick up | lowest 8-9 | pile 1-3 | deck 13+                1.33%   +5.40 +- 0.50
+  D voluntary pick-up: play lowest vs pick up | lowest 8-9 | pile 1-3 | deck empty              3.06%  +12.39 +- 1.69
+  D voluntary pick-up: play lowest vs pick up | lowest 8-9 | pile 4-8 | deck 1-12               1.75%  +12.77 +- 1.09
+  D voluntary pick-up: play lowest vs pick up | lowest 8-9 | pile 4-8 | deck empty              1.26%  +11.72 +- 1.43
+  D voluntary pick-up: play lowest vs pick up | lowest 8-9 | pile 9+ | deck empty               1.01%  +19.53 +- 2.37
+  D voluntary pick-up: play lowest vs pick up | lowest A | pile 1-3 | deck empty                2.00%   +8.87 +- 1.42
+  D voluntary pick-up: play lowest vs pick up | lowest A | pile 4-8 | deck 1-12                 1.57%   +6.30 +- 1.10
+  D voluntary pick-up: play lowest vs pick up | lowest A | pile 4-8 | deck empty                1.91%  +16.25 +- 2.71
+  D voluntary pick-up: play lowest vs pick up | lowest J-Q | pile 1-3 | deck 1-12               2.09%   +4.72 +- 0.63
+  D voluntary pick-up: play lowest vs pick up | lowest J-Q | pile 1-3 | deck 13+                0.90%   +4.25 +- 0.98
+  D voluntary pick-up: play lowest vs pick up | lowest J-Q | pile 1-3 | deck empty              3.53%   +8.83 +- 0.97
+  D voluntary pick-up: play lowest vs pick up | lowest J-Q | pile 4-8 | deck 1-12               2.74%  +11.03 +- 0.82
+  D voluntary pick-up: play lowest vs pick up | lowest J-Q | pile 4-8 | deck empty              2.23%  +15.86 +- 2.01
+  D voluntary pick-up: play lowest vs pick up | lowest J-Q | pile 9+ | deck empty               1.24%  +26.23 +- 3.07
+  D voluntary pick-up: play lowest vs pick up | lowest K | pile 1-3 | deck empty                2.07%  +10.37 +- 1.83
+  D voluntary pick-up: play lowest vs pick up | lowest K | pile 4-8 | deck 1-12                 1.66%   +6.68 +- 0.96
+  D voluntary pick-up: play lowest vs pick up | lowest K | pile 4-8 | deck empty                1.75%  +14.92 +- 2.26
+  D voluntary pick-up: play lowest vs pick up | overall                                        58.73%  +10.68 +- 0.28
+  D2 pile holds 1 special(s): play lowest 4-6 vs pick up | pile 1-3 | deck empty                2.09%   +5.47 +- 0.97
+  D2 pile holds 1 special(s): play lowest 4-6 vs pick up | pile 4-8 | deck 1-12                 0.99%   +8.86 +- 0.95
+  D2 pile holds 1 special(s): play lowest 4-6 vs pick up | pile 4-8 | deck empty                1.19%   +8.72 +- 1.83
+  D2 pile holds 1 special(s): play lowest A vs pick up | pile 4-8 | deck empty                  0.90%  +19.36 +- 3.67
+  D2 pile holds 1 special(s): play lowest J-Q vs pick up | pile 4-8 | deck empty                1.15%  +15.75 +- 2.83
+  D2 pile holds 2 special(s): play lowest 8-9 vs pick up | pile 9+ | deck empty                 0.90%  +18.14 +- 2.33
+  E no ordinary play: use a 10 vs pick up | pile 1-3 | deck empty                               1.19%  +11.93 +- 1.72
+  E no ordinary play: use a 10 vs pick up | pile 4-8 | deck 1-12                                1.01%   +5.30 +- 1.60
+  E no ordinary play: use a 2 vs pick up | pile 1-3 | deck empty                                1.57%  +14.28 +- 2.48
+  E no ordinary play: use a 2 vs pick up | pile 4-8 | deck 1-12                                 0.94%   +6.98 +- 1.29
+  E no ordinary play: use a 2 vs pick up | pile 4-8 | deck empty                                1.33%  +13.50 +- 2.64
+  E no ordinary play: use a 3 vs pick up | pile 1-3 | deck empty                                2.11%   +9.71 +- 1.36
+  E no ordinary play: use a 3 vs pick up | pile 4-8 | deck 1-12                                 1.10%   +9.92 +- 1.66
+  E no ordinary play: use a 3 vs pick up | pile 4-8 | deck empty                                2.05%  +16.37 +- 2.23
+  F no ordinary play, holding both: use the 3 vs the 2 | deck empty                             0.92%   +1.51 +- 1.36
