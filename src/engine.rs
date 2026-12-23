@@ -674,6 +674,36 @@ impl State {
         s
     }
 
+    /// Like `determinize`, but for a player who does not count cards: they only use what
+    /// is on the table right now (their own hand and everyone's face-up cards). Cards
+    /// already played, burned, or seen being picked up by an opponent are forgotten, so
+    /// the opponents' hands are redrawn from a full deck minus the visible cards. The
+    /// result is only used for simulated play-outs (it does not conserve cards).
+    pub fn determinize_forgetful(&self, ru: &Rules, observer: usize, rng: &mut Rng) -> State {
+        let mut s = self.clone();
+        let mut unseen = ru.deck;
+        for r in 0..NR {
+            unseen[r] -= s.hand[observer][r].min(unseen[r]);
+            for q in 0..ru.n_players {
+                unseen[r] -= s.up[q][r].min(unseen[r]);
+            }
+        }
+        for q in 0..ru.n_players {
+            if q == observer {
+                continue;
+            }
+            s.hand[q] = [0; NR];
+            s.known[q] = [0; NR];
+            for _ in 0..s.hand_n[q] {
+                let r = rng.pick(&unseen);
+                unseen[r] -= 1;
+                s.hand[q][r] += 1;
+            }
+        }
+        s.pool = unseen;
+        s
+    }
+
     /// Internal consistency check used by tests.
     pub fn check(&self, ru: &Rules) {
         let n = ru.n_players;

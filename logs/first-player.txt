@@ -1,0 +1,12 @@
+2 players, 200000 games each, the same player in every seat. Win rate by position in the turn order:
+  solver table      1st: 49.8% (49.6-50.1)   2nd: 50.1% (49.9-50.3)
+  casual-heuristic  1st: 49.9% (49.7-50.1)   2nd: 50.1% (49.9-50.3)
+  random            1st: 15.7% (15.5-15.9)   2nd: 15.7% (15.5-15.8)
+3 players, 200000 games each, the same player in every seat. Win rate by position in the turn order:
+  solver table      1st: 34.1% (33.9-34.4)   2nd: 33.0% (32.8-33.2)   3rd: 32.7% (32.5-32.9)
+  casual-heuristic  1st: 34.2% (34.0-34.4)   2nd: 33.0% (32.8-33.2)   3rd: 32.7% (32.5-32.9)
+  random            1st: 27.0% (26.8-27.2)   2nd: 26.9% (26.8-27.1)   3rd: 27.0% (26.9-27.2)
+4 players, 200000 games each, the same player in every seat. Win rate by position in the turn order:
+  solver table      1st: 27.1% (26.9-27.3)   2nd: 24.4% (24.3-24.6)   3rd: 24.3% (24.1-24.4)   4th: 24.2% (24.0-24.4)
+  casual-heuristic  1st: 27.5% (27.3-27.7)   2nd: 24.5% (24.3-24.7)   3rd: 24.1% (23.9-24.2)   4th: 24.0% (23.8-24.2)
+  random            1st: 24.4% (24.2-24.6)   2nd: 24.3% (24.1-24.5)   3rd: 24.4% (24.2-24.6)   4th: 24.4% (24.2-24.6)

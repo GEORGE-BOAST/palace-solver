@@ -25,6 +25,8 @@ fn main() {
         Some("play") => cmd_play(&args),
         Some("study") => cmd_study(&args),
         Some("ladder") => cmd_ladder(&args),
+        Some("first") => cmd_first(&args),
+        Some("counting") => cmd_counting(&args),
         _ => eprintln!("usage: palace exact | train | eval | study | play   (see README)"),
     }
 }
@@ -240,4 +242,56 @@ fn cmd_ladder(args: &[String]) {
         let f = |m: MatchResult| { let (lo, hi) = m.ci(); format!("{:5.1}% ({:.1}-{:.1})", 100.0 * m.rate(), 100.0 * lo, 100.0 * hi) };
         println!("{:<112} {:>22} {:>22}", rs.label, f(a), f(b));
     }
+}
+
+/// How much is going first worth? Identical players in every seat; wins by turn order.
+fn cmd_first(args: &[String]) {
+    let n: usize = arg(args, "--players", 2);
+    let games: u64 = arg(args, "--games", 200_000);
+    let ru = Rules::house(n);
+    let table = Table::load(&blueprint_path(n)).expect("blueprint file");
+    let bp = TablePolicy { table: &table, abs: CoarseAbs, purify: 0.1, label: "solver table".into() };
+    let pols: [&dyn Policy; 3] = [&bp, &HeuristicP, &RandomP];
+    println!("{} players, {} games each, the same player in every seat. Win rate by position in the turn order:", n, games);
+    for pol in pols {
+        let mut wins = [0u64; 4];
+        let mut rng = Rng::new(77);
+        for _ in 0..games {
+            let mut s = State::new(&ru, &mut rng);
+            let mut starter = usize::MAX;
+            while !s.is_over() {
+                if s.stage == PLAY && starter == usize::MAX {
+                    starter = s.turn as usize;
+                }
+                let a = pol.choose(&ru, &s, &mut rng);
+                s.apply(&ru, a, &mut rng);
+            }
+            if s.winner >= 0 {
+                wins[(s.winner as usize + n - starter) % n] += 1;
+            }
+        }
+        let cells: Vec<String> = (0..n).map(|i| { let (lo, hi) = wilson(wins[i], games); format!("{}: {:.1}% ({:.1}-{:.1})", ["1st", "2nd", "3rd", "4th"][i], 100.0 * wins[i] as f64 / games as f64, 100.0 * lo, 100.0 * hi) }).collect();
+        println!("  {:<17} {}", pol.name(), cells.join("   "));
+    }
+}
+
+/// How much is card counting worth? The look-ahead player with and without memory of
+/// played, burned and picked-up cards (2 players).
+fn cmd_counting(args: &[String]) {
+    let n: usize = arg(args, "--players", 2);
+    let games: u64 = arg(args, "--games", 1500);
+    let threads: usize = arg(args, "--threads", 4);
+    let samples: usize = arg(args, "--search", 80);
+    let ru = Rules::house(n);
+    let table = Table::load(&blueprint_path(n)).expect("blueprint file");
+    let bp = TablePolicy { table: &table, abs: CoarseAbs, purify: 0.1, label: "solver table".into() };
+    let count = SearchPolicy { base: &bp, samples };
+    let forget = ForgetfulSearch { base: &bp, samples };
+    println!("{} players, {} rollouts per move.", n, samples);
+    let r = play_match(&ru, &count, &forget, games, threads, 31);
+    println!("  counting look-ahead vs non-counting look-ahead: {}", r.line());
+    let r = play_match(&ru, &forget, &bp, games, threads, 32);
+    println!("  non-counting look-ahead vs solver table:        {}", r.line());
+    let r = play_match(&ru, &forget, &HeuristicP, games, threads, 33);
+    println!("  non-counting look-ahead vs casual heuristic:    {}", r.line());
 }

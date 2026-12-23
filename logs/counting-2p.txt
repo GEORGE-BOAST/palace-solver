@@ -1,0 +1,4 @@
+2 players, 80 rollouts per move.
+  counting look-ahead vs non-counting look-ahead:  56.3%  (95% CI 53.8-58.8%, 1500 games, 8.2% unfinished, avg 270 turns)
+  non-counting look-ahead vs solver table:         29.7%  (95% CI 27.5-32.1%, 1500 games, 0.1% unfinished, avg 161 turns)
+  non-counting look-ahead vs casual heuristic:     42.2%  (95% CI 39.7-44.7%, 1500 games, 0.0% unfinished, avg 106 turns)

@@ -180,6 +180,49 @@ was better by 1 to 2.6 points (two players), and the ace version is confirmed in
 rule table above. With three and four players playing all copies is better overall
 (+3.6 and +4.2) and splitting aces showed no benefit.
 
+## Going first
+
+The same player in every seat, 200,000 games per player count, random starting player
+(`logs/first-player.txt`). Win rate by position in the turn order, solver table:
+
+| Players | 1st | 2nd | 3rd | 4th |
+| --- | --- | --- | --- | --- |
+| 2 | 49.8% | 50.1% | | |
+| 3 | 34.1% | 33.0% | 32.7% | |
+| 4 | 27.1% | 24.4% | 24.3% | 24.2% |
+
+Going first is worth nothing in a two-player game, about 0.8 points above a fair share
+with three players and about 2.1 points with four. The casual heuristic gives the same
+picture (27.5% for the first seat of four). In the 8-card mini-game going first is worth
+a great deal, so this is a property of the full deck, not of the rules.
+
+## Card counting
+
+"Counting" here means remembering which cards have been played or burned and which cards
+an opponent was seen to pick up. The look-ahead player was run with that memory and
+without it (the forgetful version only uses its own hand and the face-up cards, and
+imagines everything else is still out there). Two players, 1,500 games per match,
+80 play-outs per move (`logs/counting-2p.txt`, `logs/eval-2p-search.txt`).
+
+| Match | Win rate of the first-named |
+| --- | --- |
+| counting look-ahead vs solver table | 74.1% (71.8-76.2) |
+| counting look-ahead vs casual heuristic | 65.7% (63.3-68.1) |
+| counting look-ahead vs forgetful look-ahead | 56.3% (53.8-58.8), with 8.2% of games unfinished |
+| forgetful look-ahead vs solver table | 29.7% (27.5-32.1) |
+| forgetful look-ahead vs casual heuristic | 42.2% (39.7-44.7) |
+
+- Thinking ahead only pays if you know which cards are left. The same look-ahead that
+  wins 74% against the table with counting loses 70% against it without.
+- Thinking ahead from wrong beliefs is worse than not thinking ahead at all: the forgetful
+  look-ahead does worse against the casual heuristic (42%) than the plain rule-following
+  table does (64%). Against a casual opponent the difference between counting and not is
+  about 23 points for this player.
+- This does not isolate what counting adds for a person who otherwise follows the rules
+  of thumb above; it shows that the look-ahead player's whole edge depends on it. The
+  forgetful player is a harsh model (it forgets burned 10s too). The practical reading:
+  track the 10s, 2s, 3s and aces that have gone, and what your opponent picked up.
+
 ## What is proven and what is only measured
 
 **Proven (exactly computed):** only for the 8-card mini-game (`logs/exact.txt`).

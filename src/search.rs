@@ -40,10 +40,15 @@ pub fn rollout(ru: &Rules, s: &mut State, base: &dyn Policy, rng: &mut Rng, who:
 }
 
 pub fn evaluate_actions(ru: &Rules, s: &State, base: &dyn Policy, actions: &[Action], n: usize, rng: &mut Rng) -> Eval {
+    evaluate_actions_with(ru, s, base, actions, n, rng, true)
+}
+
+/// `counting = false` evaluates as a player who does not track played or picked-up cards.
+pub fn evaluate_actions_with(ru: &Rules, s: &State, base: &dyn Policy, actions: &[Action], n: usize, rng: &mut Rng, counting: bool) -> Eval {
     let p = s.turn as usize;
     let mut samples = vec![Vec::with_capacity(n); actions.len()];
     for _ in 0..n {
-        let mut d = s.determinize(ru, p, rng);
+        let mut d = if counting || s.stage == SETUP { s.determinize(ru, p, rng) } else { s.determinize_forgetful(ru, p, rng) };
         if s.stage == SETUP {
             // earlier seats have already chosen, but that choice is not visible yet:
             // give them fresh cards and let the base policy choose for them
@@ -107,5 +112,26 @@ impl<'a> Policy for SearchPolicy<'a> {
     }
     fn name(&self) -> String {
         format!("{} + {}-rollout search", self.base.name(), self.samples)
+    }
+}
+
+/// The same one-step rollout search, but without card counting (see
+/// `State::determinize_forgetful`). Used to measure what counting is worth.
+pub struct ForgetfulSearch<'a> {
+    pub base: &'a dyn Policy,
+    pub samples: usize,
+}
+impl<'a> Policy for ForgetfulSearch<'a> {
+    fn choose(&self, ru: &Rules, s: &State, rng: &mut Rng) -> Action {
+        let mut m = Moves::new();
+        candidates(ru, s, &mut m);
+        if m.n == 1 {
+            return m.a[0];
+        }
+        let e = evaluate_actions_with(ru, s, self.base, m.as_slice(), self.samples, rng, false);
+        m.a[e.best()]
+    }
+    fn name(&self) -> String {
+        format!("{} + {}-rollout search, no card counting", self.base.name(), self.samples)
     }
 }
