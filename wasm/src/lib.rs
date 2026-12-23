@@ -204,3 +204,35 @@ pub extern "C" fn pal_eval_hand(players: u32, cards: u32, samples: u32, seed_lo:
         }
     })
 }
+
+/// What the solver plays in each in-game spot, over `games` self-play games
+/// (see `api::spot_batch`). Call it in batches and add the results up.
+#[no_mangle]
+pub extern "C" fn pal_spot_batch(players: u32, games: u32, seed_lo: u32, seed_hi: u32) -> u32 {
+    CTX.with(|c| {
+        let mut c = c.borrow_mut();
+        match table_for(&c, players) {
+            Some(t) => {
+                let s = spot_batch(players as usize, games.min(100_000) as usize, ((seed_hi as u64) << 32) | seed_lo as u64, t);
+                emit(&mut c, s)
+            }
+            None => err(&mut c, "strategy table not loaded"),
+        }
+    })
+}
+
+/// Which face-up set the solver's strategy chooses, over `deals` random deals
+/// (see `api::choice_batch`).
+#[no_mangle]
+pub extern "C" fn pal_choice_batch(players: u32, deals: u32, seed_lo: u32, seed_hi: u32) -> u32 {
+    CTX.with(|c| {
+        let mut c = c.borrow_mut();
+        match table_for(&c, players) {
+            Some(t) => {
+                let s = choice_batch(players as usize, deals.min(1_000_000) as usize, ((seed_hi as u64) << 32) | seed_lo as u64, t);
+                emit(&mut c, s)
+            }
+            None => err(&mut c, "strategy table not loaded"),
+        }
+    })
+}

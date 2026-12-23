@@ -141,6 +141,18 @@ describe('face-up tools', () => {
     expect(sum(b.wins)).toBeGreaterThan(0);
   });
 
+  it('reports which sets the solver chooses and what it plays in each spot', () => {
+    const c = engine.choiceBatch(2, 500, 9);
+    expect(c.avail).toHaveLength(455);
+    // one set is chosen per deal
+    expect(sum(c.chosen)).toBeCloseTo(500, 0);
+    const s = engine.spotBatch(2, 100, 9);
+    expect(s.freq).toHaveLength(2 * 14 * 14);
+    expect(s.avail).toHaveLength(2 * 14 * 14);
+    expect(sum(s.avail)).toBeGreaterThan(1000);
+    expect(s.freq.every((f, i) => f <= s.avail[i]! * 1.001 + 0.01)).toBe(true);
+  });
+
   it('values every split of six given cards', () => {
     // 3 3 2 10 5 J
     const e = engine.evalHand(2, [1, 1, 0, 8, 3, 9], 40, 5);

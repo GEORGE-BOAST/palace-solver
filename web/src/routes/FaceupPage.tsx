@@ -15,6 +15,7 @@ import {
   type SetRow,
 } from '../lib/faceup';
 import { useSettings } from '../lib/settings';
+import { SpotGrid } from './SpotGrid';
 import { useStore } from '../lib/store';
 
 const RANKS = Array.from({ length: 13 }, (_, r) => r);
@@ -207,6 +208,7 @@ function SixCards({ players }: { players: number }) {
 // one hue, dark to bright: brighter = higher win chance
 const HEAT = ['#1b2531', '#1e3350', '#22436d', '#27548b', '#2c66aa', '#3379c8', '#4592ea'];
 const HIGH_TO_LOW = RANKS.toReversed();
+type Metric = 'win' | 'picked' | 'dealt';
 
 /**
  * A 13 x 13 grid in the style of a poker starting-hand chart. A face-up set has three
@@ -215,16 +217,24 @@ const HIGH_TO_LOW = RANKS.toReversed();
 function SetGrid({ ranked }: { ranked: SetRow[] }) {
   const [anchor, setAnchor] = useState(8);
   const [picked, setPicked] = useState<[number, number]>([12, 12]);
+  const [metric, setMetric] = useState<Metric>('win');
+  const value = (r: SetRow) =>
+    metric === 'win' ? r.win : metric === 'picked' ? r.picked : r.dealt;
   const byKey = useMemo(
     () => new Map(ranked.map((r, k) => [r.ranks.join('-'), { row: r, place: k + 1 }])),
     [ranked],
   );
-  const lo = ranked[ranked.length - 1]!.win;
-  const hi = ranked[0]!.win;
+  const values = ranked.map(value).filter((v): v is number => v !== null);
+  const lo = metric === 'win' ? Math.min(...values) : 0;
+  const hi = Math.max(...values, lo + 1e-6);
   const find = (x: number, y: number) =>
     byKey.get([anchor, x, y].toSorted((a, b) => a - b).join('-'))!;
-  const heat = (win: number) =>
-    HEAT[Math.min(HEAT.length - 1, Math.floor((HEAT.length * (win - lo)) / (hi - lo + 1e-9)))];
+  const heat = (v: number | null) =>
+    v === null
+      ? '#20262a'
+      : HEAT[Math.min(HEAT.length - 1, Math.floor((HEAT.length * (v - lo)) / (hi - lo + 1e-9)))];
+  const show = (v: number | null) =>
+    v === null ? '·' : metric === 'dealt' && v < 1 ? v.toFixed(1) : v.toFixed(0);
   const sel = find(picked[0], picked[1]);
 
   return (
@@ -232,11 +242,27 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
       <h3 className="mt-4 text-xs font-semibold tracking-wide text-felt-300 uppercase">
         Grid · one face-up card fixed, rows and columns are the other two
       </h3>
-      <div
-        className="mt-1.5 flex flex-wrap items-center gap-1"
-        role="group"
-        aria-label="Fixed card"
-      >
+      <div className="mt-1.5">
+        <Segmented<Metric>
+          label="What the cells show"
+          value={metric}
+          onChange={setMetric}
+          options={[
+            { value: 'win', label: 'Win chance' },
+            { value: 'picked', label: 'Solver picks it' },
+            { value: 'dealt', label: 'How often dealt' },
+          ]}
+        />
+        <p className="mt-1 text-xs text-felt-300">
+          {metric === 'win' &&
+            'Win chance in percent with this face-up set and three random cards in hand.'}
+          {metric === 'picked' &&
+            'When a deal allows this set, how often the solver’s strategy chooses it, in percent. The strategy treats 4/5/6, 8/9 and J/Q alike and takes the higher card of a group.'}
+          {metric === 'dealt' &&
+            'Percent of random six-card deals in which you could choose this set.'}
+        </p>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1" role="group" aria-label="Fixed card">
         <span className="mr-1 text-sm">With a</span>
         {HIGH_TO_LOW.map((r) => (
           <button
@@ -286,12 +312,13 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
                         aria-pressed={on}
                         aria-label={`${rankName(anchor)}, ${rankName(x)}, ${rankName(y)}: ${row.win.toFixed(1)}%`}
                         title={`${row.ranks.map(rankName).join(' ')}: ${row.win.toFixed(1)}% ±${row.margin.toFixed(1)}`}
-                        style={{ backgroundColor: heat(row.win) }}
+                        data-value={value(row) ?? ''}
+                        style={{ backgroundColor: heat(value(row)) }}
                         className={`block h-7 w-full rounded text-[0.62rem] font-semibold text-white tabular-nums sm:h-8 sm:text-xs ${
                           x === y ? 'ring-1 ring-white/40 ring-inset' : ''
                         } ${on ? 'outline-2 outline-offset-1 outline-gold' : ''} focus-visible:outline-2 focus-visible:outline-gold`}
                       >
-                        {row.win.toFixed(0)}
+                        {show(value(row))}
                       </button>
                     </td>
                   );
@@ -309,8 +336,8 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
             <span key={c} style={{ backgroundColor: c }} className="h-3 w-6 rounded-sm" />
           ))}
         </span>
-        <span className="tabular-nums">{hi.toFixed(0)}% win chance</span>
-        <span>· outlined cells on the diagonal are pairs · same scale for every fixed card</span>
+        <span className="tabular-nums">{hi.toFixed(0)}%</span>
+        <span>· outlined cells on the diagonal are pairs</span>
       </div>
 
       <p
@@ -323,6 +350,11 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
           <b className="tabular-nums">{sel.row.win.toFixed(1)}%</b>{' '}
           <span className="text-felt-300">±{sel.row.margin.toFixed(1)}</span> · number{' '}
           <b className="tabular-nums">{sel.place}</b> of {ranked.length} sets
+          <span className="text-felt-300">
+            {' '}
+            · possible in {sel.row.dealt.toFixed(sel.row.dealt < 1 ? 2 : 1)}% of deals
+            {sel.row.picked !== null && ` · solver picks it ${sel.row.picked.toFixed(0)}% of those`}
+          </span>
         </span>
       </p>
     </div>
@@ -480,30 +512,49 @@ function SetRanking({ players }: { players: number }) {
 export function FaceupPage() {
   const settings = useSettings();
   const [players, setPlayers] = useState(settings.players);
+  const [view, setView] = useState<'faceup' | 'spots'>('faceup');
   return (
     <div className="flex flex-col gap-3">
       <Panel>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="max-w-2xl">
-            <h2 className="text-lg font-bold">Which three cards go face-up?</h2>
+            <h2 className="text-lg font-bold">Study the solver</h2>
             <p className="mt-1 text-sm text-felt-300">
-              Nothing on this page is a fixed table: both tools run the solver in your browser.
+              Nothing on this page is a fixed table: every number is simulated in your browser and
+              sharpens the longer it runs.
             </p>
           </div>
-          <Field label="Players">
-            <Segmented
-              label="Number of players"
-              value={String(players)}
-              onChange={(v) => setPlayers(Number(v))}
-              options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
-            />
-          </Field>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Study">
+              <Segmented
+                label="What to study"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: 'faceup', label: 'Face-up choice' },
+                  { value: 'spots', label: 'In-play spots' },
+                ]}
+              />
+            </Field>
+            <Field label="Players">
+              <Segmented
+                label="Number of players"
+                value={String(players)}
+                onChange={(v) => setPlayers(Number(v))}
+                options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
+              />
+            </Field>
+          </div>
         </div>
       </Panel>
-      <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
-        <SixCards key={players} players={players} />
-        <SetRanking players={players} />
-      </div>
+      {view === 'faceup' ? (
+        <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
+          <SixCards key={players} players={players} />
+          <SetRanking players={players} />
+        </div>
+      ) : (
+        <SpotGrid players={players} />
+      )}
     </div>
   );
 }

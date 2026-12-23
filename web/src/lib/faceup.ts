@@ -16,19 +16,40 @@ export interface Totals {
   games: number;
   wins: number[];
   draws: number[];
+  /** random deals looked at for the solver's own choice */
+  deals: number;
+  /** deals in which each set could be chosen / probability the solver chose it */
+  avail: number[];
+  chosen: number[];
 }
 
 export const emptyTotals = (): Totals => ({
   games: 0,
   wins: SETS.map(() => 0),
   draws: SETS.map(() => 0),
+  deals: 0,
+  avail: SETS.map(() => 0),
+  chosen: SETS.map(() => 0),
 });
 
 export function addBatch(t: Totals, b: { games: number; wins: number[]; draws: number[] }): Totals {
   return {
+    ...t,
     games: t.games + b.games,
     wins: t.wins.map((w, i) => w + (b.wins[i] ?? 0)),
     draws: t.draws.map((d, i) => d + (b.draws[i] ?? 0)),
+  };
+}
+
+export function addChoices(
+  t: Totals,
+  b: { deals: number; avail: number[]; chosen: number[] },
+): Totals {
+  return {
+    ...t,
+    deals: t.deals + b.deals,
+    avail: t.avail.map((a, i) => a + (b.avail[i] ?? 0)),
+    chosen: t.chosen.map((c, i) => c + (b.chosen[i] ?? 0)),
   };
 }
 
@@ -39,6 +60,10 @@ export interface SetRow {
   win: number;
   /** half-width of the 95% interval, in points */
   margin: number;
+  /** percent of random six-card deals in which this set can be chosen */
+  dealt: number;
+  /** percent of those deals in which the solver's strategy chooses it (null: never dealt yet) */
+  picked: number | null;
 }
 
 /** Win chance of each set, best first. */
@@ -51,6 +76,9 @@ export function rankSets(t: Totals, players: number): SetRow[] {
       ranks,
       win: 100 * p,
       margin: 196 * Math.sqrt(Math.max(p * (1 - p), 1e-4) / t.games),
+      dealt: t.deals ? (100 * t.avail[index]!) / t.deals : 0,
+      picked:
+        t.avail[index]! > 0 ? Math.min(100, (100 * t.chosen[index]!) / t.avail[index]!) : null,
     };
   }).toSorted((a, b) => b.win - a.win);
 }
@@ -75,6 +103,7 @@ export function rankAverages(rows: SetRow[]): number[] {
 }
 
 const GAMES_PER_BATCH = 20;
+const DEALS_PER_BATCH = 4000;
 export const ROUND = 4000;
 
 export interface FaceupState {
@@ -86,19 +115,31 @@ export interface FaceupState {
   error: string | null;
 }
 
-const key = (players: number) => `palace.faceup.v1.${players}.${tableId(players)}`;
+const key = (players: number) => `palace.faceup.v2.${players}.${tableId(players)}`;
 
 function load(players: number): Totals {
+  let totals = emptyTotals();
   try {
     const raw = localStorage.getItem(key(players));
     if (raw) {
       const t = JSON.parse(raw) as Totals;
-      if (t.wins.length === SETS.length && t.draws.length === SETS.length) return t;
+      if (t.wins.length === SETS.length && t.chosen?.length === SETS.length) totals = t;
+    }
+    // results saved before the solver's own choices were tracked: keep those games
+    const oldKey = key(players).replace('.v2.', '.v1.');
+    const old = localStorage.getItem(oldKey);
+    if (old) {
+      const t = JSON.parse(old) as Pick<Totals, 'games' | 'wins' | 'draws'>;
+      if (t.wins.length === SETS.length && t.games > totals.games) {
+        totals = { ...totals, games: t.games, wins: t.wins, draws: t.draws };
+        localStorage.setItem(key(players), JSON.stringify(totals));
+      }
+      localStorage.removeItem(oldKey);
     }
   } catch {
     // nothing saved, or storage unavailable
   }
-  return emptyTotals();
+  return totals;
 }
 
 function save(players: number, t: Totals) {
@@ -167,7 +208,13 @@ export class FaceupController {
           seed: randomSeed(),
         });
         if (gen !== this.generation) return;
-        const totals = addBatch(this.store.get().totals, batch);
+        const choices = await engineClient().call('choiceBatch', {
+          players,
+          deals: DEALS_PER_BATCH,
+          seed: randomSeed(),
+        });
+        if (gen !== this.generation) return;
+        const totals = addChoices(addBatch(this.store.get().totals, batch), choices);
         this.store.set({ totals });
         if (totals.games % 200 === 0) save(players, totals);
       }

@@ -97,6 +97,28 @@ export interface FaceupBatch {
   draws: number[];
 }
 
+/** How often each face-up set could be chosen and was chosen (order of `faceupSets()`). */
+export interface ChoiceBatch {
+  players: number;
+  deals: number;
+  avail: number[];
+  chosen: number[];
+}
+
+/**
+ * What the solver plays from the hand. Flat arrays indexed [phase][column][row]:
+ * phase 0 = cards left in the deck, 1 = deck empty; column 0 = nothing to beat, column
+ * 1 + r = rank r must be beaten; row r = play rank r, row 13 = pick up the pile.
+ */
+export interface SpotBatch {
+  players: number;
+  games: number;
+  /** summed probability of the move */
+  freq: number[];
+  /** decisions in which the move was legal */
+  avail: number[];
+}
+
 export interface HandEvaluation {
   samples: number;
   best: number;

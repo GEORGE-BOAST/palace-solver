@@ -476,6 +476,120 @@ pub fn eval_hand(players: usize, six: &[u8; NR], samples: usize, seed: u64, tabl
     Ok(o)
 }
 
+/// Which face-up set does the solver's strategy actually choose? Deals `deals` random
+/// six-card hands to a random seat and reads the table strategy's choice. For each of the
+/// 455 sets (same order as `faceup_batch`) `avail` counts the deals in which the set
+/// could be chosen and `chosen` adds up the probability the strategy gave it. The table
+/// treats cards of the same class (for example 8 and 9) alike, and its pick within a
+/// class is the higher card.
+pub fn choice_batch(players: usize, deals: usize, seed: u64, table: &'static Table) -> String {
+    let ru = Rules::house(players);
+    let base = TablePolicy { table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
+    let mut rng = Rng::new(seed);
+    let mut index = [[[0usize; NR]; NR]; NR];
+    let mut k = 0;
+    for a in 0..NR {
+        for b in a..NR {
+            for c in b..NR {
+                index[a][b][c] = k;
+                k += 1;
+            }
+        }
+    }
+    let set_index = |up: &[u8; NR]| {
+        let mut v = [0usize; 3];
+        let mut n = 0;
+        for r in 0..NR {
+            for _ in 0..up[r] {
+                if n < 3 {
+                    v[n] = r;
+                    n += 1;
+                }
+            }
+        }
+        index[v[0]][v[1]][v[2]]
+    };
+    let mut avail = vec![0u32; N_SETS];
+    let mut chosen = vec![0f64; N_SETS];
+    let mut all = Moves::new();
+    let mut m = Moves::new();
+    let mut p = [0f32; 72];
+    for _ in 0..deals {
+        let mut s = State::new(&ru, &mut rng);
+        s.turn = rng.below(players as u32) as u8;
+        s.legal(&ru, &mut all);
+        for a in all.as_slice() {
+            if let Action::SetUp(x) = a {
+                avail[set_index(&unpack(*x))] += 1;
+            }
+        }
+        base.strategy(&ru, &s, &mut m, &mut p);
+        for i in 0..m.n {
+            if let Action::SetUp(x) = m.a[i] {
+                chosen[set_index(&unpack(x))] += p[i] as f64;
+            }
+        }
+    }
+    let a: Vec<String> = avail.iter().map(|v| v.to_string()).collect();
+    let c: Vec<String> = chosen.iter().map(|v| format!("{:.3}", v)).collect();
+    format!("{{\"players\":{},\"deals\":{},\"avail\":[{}],\"chosen\":[{}]}}", players, deals, a.join(","), c.join(","))
+}
+
+/// Rows of the spot grid: the 13 ranks, then "pick up the pile".
+pub const SPOT_ROWS: usize = NR + 1;
+/// Columns: nothing to beat (empty pile, or only 3s on it), then the rank to beat.
+pub const SPOT_COLS: usize = NR + 1;
+
+/// What the solver does in play, for the web app's spot grid. Plays `games` games with
+/// every seat on the table strategy and looks at each decision made from the hand.
+/// Decisions are split by phase (0 = cards left in the deck, 1 = deck empty) and by what
+/// the pile demands (column 0 = nothing to beat: an empty pile or only 3s, column 1 + r = rank r must be beaten; a 7
+/// means "7 or lower"). For each row (a rank, or picking up) `avail` counts the decisions
+/// in which that move was legal and `freq` adds up the probability the strategy gave it.
+/// Both are flat arrays indexed [phase][column][row]; batches can be added together.
+pub fn spot_batch(players: usize, games: usize, seed: u64, table: &'static Table) -> String {
+    let ru = Rules::house(players);
+    let base = TablePolicy { table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
+    let mut rng = Rng::new(seed);
+    let cells = 2 * SPOT_COLS * SPOT_ROWS;
+    let mut freq = vec![0f64; cells];
+    let mut avail = vec![0u32; cells];
+    let mut m = Moves::new();
+    let mut p = [0f32; 72];
+    for _ in 0..games {
+        let mut s = State::new(&ru, &mut rng);
+        while !s.is_over() {
+            let seat = s.turn as usize;
+            base.strategy(&ru, &s, &mut m, &mut p);
+            if s.stage == PLAY && s.zone(seat) == Zone::Hand {
+                let phase = if s.deck_n > 0 { 0 } else { 1 };
+                let col = (s.eff + 1) as usize;
+                let at = |row: usize| (phase * SPOT_COLS + col) * SPOT_ROWS + row;
+                for r in 0..NR {
+                    if s.hand[seat][r] > 0 && s.can_play(&ru, r) {
+                        avail[at(r)] += 1;
+                    }
+                }
+                if s.pile_n > 0 {
+                    avail[at(NR)] += 1;
+                }
+                for i in 0..m.n {
+                    match m.a[i] {
+                        Action::Play { rank, .. } => freq[at(rank as usize)] += p[i] as f64,
+                        Action::Pickup => freq[at(NR)] += p[i] as f64,
+                        _ => {}
+                    }
+                }
+            }
+            let a = if m.n == 1 { m.a[0] } else { m.a[rng.sample(&p[..m.n])] };
+            s.apply(&ru, a, &mut rng);
+        }
+    }
+    let f: Vec<String> = freq.iter().map(|v| format!("{:.3}", v)).collect();
+    let a: Vec<String> = avail.iter().map(|v| v.to_string()).collect();
+    format!("{{\"players\":{},\"games\":{},\"freq\":[{}],\"avail\":[{}]}}", players, games, f.join(","), a.join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -630,5 +744,62 @@ mod tests {
         six[R3] += 3;
         assert!(eval_hand(3, &six, 30, 4, table(3)).is_err());
         assert!(eval_hand(3, &[0; NR], 30, 4, table(3)).is_err());
+    }
+
+    #[test]
+    fn spot_batch_frequencies_are_consistent() {
+        let json = spot_batch(2, 300, 3, table(2));
+        let grab = |name: &str| -> Vec<f64> {
+            let start = json.find(&format!("\"{}\":[", name)).unwrap() + name.len() + 4;
+            let end = start + json[start..].find(']').unwrap();
+            json[start..end].split(',').map(|v| v.parse().unwrap()).collect()
+        };
+        let (freq, avail) = (grab("freq"), grab("avail"));
+        assert_eq!(freq.len(), 2 * SPOT_COLS * SPOT_ROWS);
+        assert_eq!(avail.len(), freq.len());
+        // a move is never chosen more often than it was available
+        assert!(freq.iter().zip(&avail).all(|(f, a)| *f <= *a * 1.001 + 0.01));
+        // an invisible 3 or a burning 10 is never the card to beat
+        for phase in 0..2 {
+            for r in [R3, R10] {
+                let col = 1 + r;
+                let from = (phase * SPOT_COLS + col) * SPOT_ROWS;
+                assert!(avail[from..from + SPOT_ROWS].iter().all(|a| *a == 0.0));
+            }
+        }
+        // on a 9 with cards left to draw, a playable 9 is used far more often than a playable 10
+        let at = |col: usize, row: usize| col * SPOT_ROWS + row;
+        let nine = freq[at(1 + 7, 7)] / avail[at(1 + 7, 7)];
+        let ten = freq[at(1 + 7, R10)] / avail[at(1 + 7, R10)];
+        assert!(nine > ten);
+    }
+
+    #[test]
+    fn choice_batch_picks_one_set_per_deal() {
+        let json = choice_batch(2, 2000, 8, table(2));
+        let grab = |name: &str| -> Vec<f64> {
+            let start = json.find(&format!("\"{}\":[", name)).unwrap() + name.len() + 4;
+            let end = start + json[start..].find(']').unwrap();
+            json[start..end].split(',').map(|v| v.parse().unwrap()).collect()
+        };
+        let (avail, chosen) = (grab("avail"), grab("chosen"));
+        assert_eq!(avail.len(), N_SETS);
+        // exactly one set is chosen in every deal
+        assert!((chosen.iter().sum::<f64>() - 2000.0).abs() < 1.0);
+        assert!(chosen.iter().zip(&avail).all(|(c, a)| *c <= *a * 1.001 + 0.01));
+        // three 4s (index of a = b = c = 2) are almost never the choice when something else is possible
+        let mut k = 0;
+        let mut low = 0;
+        for a in 0..NR {
+            for b in a..NR {
+                for c in b..NR {
+                    if (a, b, c) == (2, 3, 4) {
+                        low = k;
+                    }
+                    k += 1;
+                }
+            }
+        }
+        assert!(avail[low] > 0.0 && chosen[low] / avail[low] < 0.2);
     }
 }

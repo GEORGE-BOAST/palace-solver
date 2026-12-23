@@ -28,6 +28,11 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
   await page.getByTestId('anchor-12').click();
   await expect(page.getByRole('button', { name: /^A, A, A:/ })).toBeVisible();
 
+  // weights, as on a strategy chart: how often the solver picks each set when it can
+  await page.getByRole('radio', { name: 'Solver picks it' }).click();
+  await expect(page.getByTestId('grid-detail')).toContainText(/possible in .*% of deals/);
+  await page.getByRole('radio', { name: 'Win chance' }).click();
+
   // six cards 3 3 2 10 5 J: 14 different ways to choose the face-up three
   for (const r of [1, 1, 0, 8, 3, 9]) await page.getByTestId(`six-add-${r}`).click();
   const results = page.getByTestId('six-results').getByRole('listitem');
@@ -40,4 +45,26 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
   await expect
     .poll(async () => Number(await page.getByTestId('rank-progress').getAttribute('data-games')))
     .toBeGreaterThanOrEqual(Number(games));
+});
+
+test('spot grid shows what the solver plays against each pile', async ({ page }) => {
+  await page.goto('./#/faceup');
+  await page.getByRole('radio', { name: 'In-play spots' }).click();
+  await expect(page.getByTestId('spot-progress')).not.toHaveAttribute('data-games', '0', {
+    timeout: 60_000,
+  });
+  const grid = page.getByTestId('spot-grid');
+  await expect(grid).toBeVisible();
+  // 13 ranks plus "pick up"; a 3 or a 10 is never the card to beat
+  await expect(grid.locator('tbody tr')).toHaveCount(14);
+  await expect(grid.getByRole('columnheader', { name: '≤7' })).toBeVisible();
+  await expect(grid.getByRole('columnheader', { name: '10+' })).toHaveCount(0);
+
+  // a playable 9 on a pile that needs 9 or higher (column 8, row 7)
+  await grid.locator('[data-cell="8-7"]').click();
+  await expect(page.getByTestId('spot-detail')).toContainText(
+    'the pile needs 9 or higher and you hold a playable 9',
+  );
+  await page.getByRole('radio', { name: 'Deck empty' }).click();
+  await expect(page.getByTestId('spot-detail')).toContainText('deck empty');
 });

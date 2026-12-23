@@ -1,5 +1,13 @@
 import { EngineError, type PalaceEngine } from './engine';
-import type { Evaluation, FaceupBatch, GameEvent, GameView, HandEvaluation } from './types';
+import type {
+  ChoiceBatch,
+  Evaluation,
+  FaceupBatch,
+  GameEvent,
+  GameView,
+  HandEvaluation,
+  SpotBatch,
+} from './types';
 
 /** Requests the page sends to the engine worker, and what each one answers. */
 export interface Api {
@@ -21,6 +29,8 @@ export interface Api {
   };
   evaluate: { args: { game: number; seat: number; samples: number }; result: Evaluation };
   faceupBatch: { args: { players: number; games: number; seed: number }; result: FaceupBatch };
+  choiceBatch: { args: { players: number; deals: number; seed: number }; result: ChoiceBatch };
+  spotBatch: { args: { players: number; games: number; seed: number }; result: SpotBatch };
   evalHand: {
     args: { players: number; ranks: number[]; samples: number; seed: number };
     result: HandEvaluation;
@@ -72,6 +82,16 @@ export async function handle(
       const { players, games, seed } = req.args;
       if (!engine.hasTable(players)) throw new EngineError('strategy table not loaded');
       return engine.faceupBatch(players, games, seed);
+    }
+    case 'choiceBatch': {
+      const { players, deals, seed } = req.args;
+      if (!engine.hasTable(players)) throw new EngineError('strategy table not loaded');
+      return engine.choiceBatch(players, deals, seed);
+    }
+    case 'spotBatch': {
+      const { players, games, seed } = req.args;
+      if (!engine.hasTable(players)) throw new EngineError('strategy table not loaded');
+      return engine.spotBatch(players, games, seed);
     }
     case 'evalHand': {
       const { players, ranks, samples, seed } = req.args;

@@ -13,10 +13,14 @@ server; `dist/` is a plain static site.
 - **Watch**: simulated games between any mix of players (solver table, solver with search,
   casual heuristic, lowest card, random) with all hands visible, play/pause, step and speed.
 
-- **Face-up**: which three of your six cards to put face-up, worked out live in the
-  browser (no precomputed table). Enter any six cards to see every split ranked, and watch
-  all 455 possible face-up sets being ranked by simulation, with a filter such as
-  "sets containing a 3 and a 10".
+- **Study**: charts in the style of poker strategy grids, all simulated live in the browser
+  (nothing precomputed).
+  - _Face-up choice_: enter any six cards to see every split ranked; all 455 possible
+    face-up sets ranked by win chance, as a list with a filter and as a 13 x 13 grid with
+    one card fixed. The grid can also show how often each set is dealt and how often the
+    solver picks it.
+  - _In-play spots_: columns are what the pile demands, rows are the move, cells are how
+    often the solver makes that move when it is legal, with or without cards left in the deck.
 
 ## Requirements
 

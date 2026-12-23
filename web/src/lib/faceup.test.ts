@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addBatch, containsAll, emptyTotals, rankAverages, rankSets, SETS } from './faceup';
+import {
+  addBatch,
+  addChoices,
+  containsAll,
+  emptyTotals,
+  rankAverages,
+  rankSets,
+  SETS,
+} from './faceup';
 
 describe('face-up set ranking', () => {
   it('lists all 455 sets in the engine order', () => {
@@ -25,6 +33,16 @@ describe('face-up set ranking', () => {
     expect(rows[1]).toMatchObject({ ranks: [0, 0, 0], win: 70 });
     expect(rows[2]!.win).toBe(50);
     expect(rows[2]!.margin).toBeCloseTo(21.9, 1);
+    expect(rows[0]).toMatchObject({ dealt: 0, picked: null });
+    // weights: three 10s possible in 2 of 1000 deals and chosen in both
+    const avail = SETS.map(() => 0);
+    const chosen = SETS.map(() => 0);
+    avail[tens] = 2;
+    chosen[tens] = 2.0000001;
+    avail[0] = 4;
+    const weighted = rankSets(addChoices(t, { deals: 1000, avail, chosen }), 2);
+    expect(weighted[0]).toMatchObject({ dealt: 0.2, picked: 100 });
+    expect(weighted[1]).toMatchObject({ dealt: 0.4, picked: 0 });
     expect(rankSets(emptyTotals(), 2)).toEqual([]);
     const avg = rankAverages(rows);
     expect(avg[8]).toBeGreaterThan(avg[5]!);

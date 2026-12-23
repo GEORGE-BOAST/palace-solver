@@ -37,7 +37,7 @@ function Shell() {
               <Eye className="hidden size-4 min-[420px]:block" /> Watch
             </Link>
             <Link to="/faceup" className={tab} data-testid="nav-faceup">
-              <Layers3 className="hidden size-4 min-[420px]:block" /> Face-up
+              <Layers3 className="hidden size-4 min-[420px]:block" /> Study
             </Link>
           </nav>
           <RulesSheet />

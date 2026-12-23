@@ -1,4 +1,12 @@
-import type { Evaluation, GameEvent, GameView, FaceupBatch, HandEvaluation } from './types';
+import type {
+  Evaluation,
+  GameEvent,
+  GameView,
+  ChoiceBatch,
+  FaceupBatch,
+  HandEvaluation,
+  SpotBatch,
+} from './types';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -13,6 +21,8 @@ interface Exports {
   pal_step(h: number, policy: number, samples: number): number;
   pal_evaluate(h: number, seat: number, samples: number): number;
   pal_faceup_batch(players: number, games: number, lo: number, hi: number): number;
+  pal_choice_batch(players: number, deals: number, lo: number, hi: number): number;
+  pal_spot_batch(players: number, games: number, lo: number, hi: number): number;
   pal_eval_hand(players: number, cards: number, samples: number, lo: number, hi: number): number;
 }
 
@@ -119,5 +129,17 @@ export class PalaceEngine {
     return this.json(
       this.x.pal_eval_hand(players, packed, samples, seed >>> 0, Math.floor(seed / 2 ** 32)),
     );
+  }
+
+  /** Which face-up set the solver's strategy chooses, over `deals` random deals. */
+  choiceBatch(players: number, deals: number, seed: number): ChoiceBatch {
+    return this.json(
+      this.x.pal_choice_batch(players, deals, seed >>> 0, Math.floor(seed / 2 ** 32)),
+    );
+  }
+
+  /** What the solver plays from the hand in each in-game spot, over `games` games. */
+  spotBatch(players: number, games: number, seed: number): SpotBatch {
+    return this.json(this.x.pal_spot_batch(players, games, seed >>> 0, Math.floor(seed / 2 ** 32)));
   }
 }
