@@ -1,3 +1,9 @@
 target/
 *.tmp
 strategy/*.new.bin
+
+# Terraform
+infra/.terraform/
+infra/backend.hcl
+infra/*.tfvars
+infra/*.tfstate*
