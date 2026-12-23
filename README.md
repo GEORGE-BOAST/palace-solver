@@ -100,3 +100,7 @@ every experiment quoted in the findings is in `logs/`.
 See the last section of [FINDINGS.md](FINDINGS.md). In short: the equilibrium is proven
 only for the 8-card mini-game. For the real game the strategy is the result of self-play
 with an abstraction, and its strength is measured, not proven.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
