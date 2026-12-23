@@ -157,18 +157,50 @@ pub extern "C" fn pal_evaluate(h: u32, seat: u32, samples: u32) -> u32 {
     with_game(h, |g| g.evaluate(seat as usize, samples as usize))
 }
 
-/// Face-up selection study (see `api::setup_matrix`): sums over `deals` random deals,
-/// `samples` rollouts per choice. Slow: call it in small batches.
+fn table_for(c: &Ctx, players: u32) -> Option<&'static palace::table::Table> {
+    if (2..=4).contains(&players) {
+        c.tables[players as usize]
+    } else {
+        None
+    }
+}
+
+/// Wins and draws of every face-up set over `games` games each (see `api::faceup_batch`).
+/// Slow for large `games`: call it in small batches and add the results up.
 #[no_mangle]
-pub extern "C" fn pal_setup_matrix(players: u32, deals: u32, samples: u32, seed_lo: u32, seed_hi: u32) -> u32 {
+pub extern "C" fn pal_faceup_batch(players: u32, games: u32, seed_lo: u32, seed_hi: u32) -> u32 {
     CTX.with(|c| {
         let mut c = c.borrow_mut();
-        match c.tables.get(players as usize).copied().flatten() {
-            Some(t) if (2..=4).contains(&players) => {
-                let s = setup_matrix(players as usize, deals.min(100_000) as usize, samples.clamp(2, 5000) as usize, ((seed_hi as u64) << 32) | seed_lo as u64, t);
+        match table_for(&c, players) {
+            Some(t) => {
+                let s = faceup_batch(players as usize, games.min(10_000) as usize, ((seed_hi as u64) << 32) | seed_lo as u64, t);
                 emit(&mut c, s)
             }
-            _ => err(&mut c, "strategy table not loaded"),
+            None => err(&mut c, "strategy table not loaded"),
+        }
+    })
+}
+
+/// Win chance of every way to split six given cards into face-up and hand. `cards` packs
+/// the six ranks (0 = 2 ... 12 = ace), four bits each.
+#[no_mangle]
+pub extern "C" fn pal_eval_hand(players: u32, cards: u32, samples: u32, seed_lo: u32, seed_hi: u32) -> u32 {
+    CTX.with(|c| {
+        let mut c = c.borrow_mut();
+        let Some(t) = table_for(&c, players) else {
+            return err(&mut c, "strategy table not loaded");
+        };
+        let mut six = [0u8; palace::engine::NR];
+        for k in 0..6 {
+            let r = ((cards >> (4 * k)) & 15) as usize;
+            if r >= palace::engine::NR {
+                return err(&mut c, "no such rank");
+            }
+            six[r] += 1;
+        }
+        match eval_hand(players as usize, &six, samples as usize, ((seed_hi as u64) << 32) | seed_lo as u64, t) {
+            Ok(s) => emit(&mut c, s),
+            Err(e) => err(&mut c, e),
         }
     })
 }

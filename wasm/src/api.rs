@@ -362,98 +362,118 @@ impl Game {
     }
 }
 
-/// Face-up selection study for the web app's chart: deal `deals` random six-card hands,
-/// value every face-up choice with `samples` rollouts (as `evaluate` does), and compare
-/// choices that differ by exactly one card. For ranks x and y, `sum[x][y] / n[x][y]` is
-/// the average gain in points of win chance from putting x face-up and keeping y in hand
-/// rather than the other way round (one value per deal, so `sq` gives a standard error).
-/// `held[r]` counts deals containing rank r and `up[r]` those where the best choice put
-/// at least one r face-up. Sums are returned so that runs with different seeds can be added.
-pub fn setup_matrix(players: usize, deals: usize, samples: usize, seed: u64, table: &'static Table) -> String {
+/// Number of different face-up sets: three cards chosen from 13 ranks with repeats.
+pub const N_SETS: usize = 455;
+
+/// A fresh deal in which `seat` holds exactly the six cards `six` (counts per rank) and
+/// everyone else is dealt at random from the rest of the deck. Nobody has chosen yet.
+fn deal_with(ru: &Rules, seat: usize, six: &[u8; NR], rng: &mut Rng) -> Option<State> {
+    let per = (ru.hand_size + ru.n_up) as u32;
+    if seat >= ru.n_players || total(six) != per || (0..NR).any(|r| six[r] > ru.deck[r]) {
+        return None;
+    }
+    let mut s = State::new(ru, rng);
+    s.pool = ru.deck;
+    for r in 0..NR {
+        s.pool[r] -= six[r];
+    }
+    for p in 0..ru.n_players {
+        s.hand[p] = [0; NR];
+        if p == seat {
+            s.hand[p] = *six;
+            continue;
+        }
+        for _ in 0..per {
+            let r = rng.pick(&s.pool);
+            s.pool[r] -= 1;
+            s.hand[p][r] += 1;
+        }
+    }
+    Some(s)
+}
+
+/// How good is each possible set of three face-up cards? For every one of the 455 sets
+/// (ranks a <= b <= c, in that order) play `games` games in which a random seat puts
+/// exactly that set face-up, holds three random other cards, and everyone then plays the
+/// solver's table strategy. Returns wins and draws per set so batches can be added up.
+pub fn faceup_batch(players: usize, games: usize, seed: u64, table: &'static Table) -> String {
     let ru = Rules::house(players);
     let base = TablePolicy { table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
     let mut rng = Rng::new(seed);
-    let scale = (100.0 * (win_prob(&ru, 1.0) - win_prob(&ru, 0.0))) as f64;
-    let mut sum = [[0f64; NR]; NR];
-    let mut sq = [[0f64; NR]; NR];
-    let mut cnt = [[0u32; NR]; NR];
-    let mut held = [0u32; NR];
-    let mut up = [0u32; NR];
-    let mut m = Moves::new();
-    for _ in 0..deals {
-        let mut s = State::new(&ru, &mut rng);
-        // random seat: earlier seats choose first, as in a real game
-        let seat = rng.below(players as u32) as usize;
-        for _ in 0..seat {
-            let a = base.choose(&ru, &s, &mut rng);
-            s.apply(&ru, a, &mut rng);
-        }
-        s.legal(&ru, &mut m);
-        let e = evaluate_actions(&ru, &s, &base, m.as_slice(), samples.max(2), &mut rng);
-        let vals: Vec<f64> = (0..m.n).map(|i| e.mean(i) as f64 * scale).collect();
-        let ups: Vec<[u8; NR]> = m.as_slice().iter().map(|a| if let Action::SetUp(x) = a { unpack(*x) } else { [0; NR] }).collect();
-        let best = e.best();
-        for r in 0..NR {
-            if s.hand[seat][r] > 0 {
-                held[r] += 1;
-                if ups[best][r] > 0 {
-                    up[r] += 1;
-                }
-            }
-        }
-        let mut dsum = [[0f64; NR]; NR];
-        let mut dn = [[0u32; NR]; NR];
-        for i in 0..m.n {
-            for j in 0..m.n {
-                // choices differing by exactly one card: i has x where j has y
-                let (mut x, mut y, mut ok) = (NR, NR, true);
-                for r in 0..NR {
-                    match ups[i][r] as i32 - ups[j][r] as i32 {
-                        0 => {}
-                        1 if x == NR => x = r,
-                        -1 if y == NR => y = r,
-                        _ => ok = false,
+    let mut wins = Vec::with_capacity(N_SETS);
+    let mut draws = Vec::with_capacity(N_SETS);
+    for a in 0..NR {
+        for b in a..NR {
+            for c in b..NR {
+                let mut up = [0u8; NR];
+                up[a] += 1;
+                up[b] += 1;
+                up[c] += 1;
+                let (mut w, mut d) = (0u32, 0u32);
+                for _ in 0..games {
+                    let seat = rng.below(players as u32) as usize;
+                    let mut rest = ru.deck;
+                    let mut six = up;
+                    for r in 0..NR {
+                        rest[r] -= up[r];
+                    }
+                    for _ in 0..ru.hand_size {
+                        let r = rng.pick(&rest);
+                        rest[r] -= 1;
+                        six[r] += 1;
+                    }
+                    let mut s = deal_with(&ru, seat, &six, &mut rng).expect("valid deal");
+                    while !s.is_over() {
+                        let act = if s.stage == SETUP && s.turn as usize == seat { Action::SetUp(pack(&up)) } else { base.choose(&ru, &s, &mut rng) };
+                        s.apply(&ru, act, &mut rng);
+                    }
+                    if s.winner < 0 {
+                        d += 1;
+                    } else if s.winner as usize == seat {
+                        w += 1;
                     }
                 }
-                if ok && x < NR && y < NR {
-                    dsum[x][y] += vals[i] - vals[j];
-                    dn[x][y] += 1;
-                }
-            }
-        }
-        for x in 0..NR {
-            for y in 0..NR {
-                if dn[x][y] > 0 {
-                    let d = dsum[x][y] / dn[x][y] as f64;
-                    sum[x][y] += d;
-                    sq[x][y] += d * d;
-                    cnt[x][y] += 1;
-                }
+                wins.push(w.to_string());
+                draws.push(d.to_string());
             }
         }
     }
-    let mut o = String::with_capacity(8192);
-    let _ = write!(o, "{{\"players\":{},\"deals\":{},\"samples\":{},", players, deals, samples);
-    let grid = |o: &mut String, name: &str, f: &dyn Fn(usize, usize) -> String| {
-        let _ = write!(o, "\"{}\":[", name);
-        for x in 0..NR {
-            o.push_str(if x > 0 { ",[" } else { "[" });
-            for y in 0..NR {
-                if y > 0 {
-                    o.push(',');
-                }
-                o.push_str(&f(x, y));
-            }
-            o.push(']');
+    format!("{{\"players\":{},\"games\":{},\"wins\":[{}],\"draws\":[{}]}}", players, games, wins.join(","), draws.join(","))
+}
+
+/// Win chance of every way to split the six cards `six` into face-up and hand, valued
+/// like `Game::evaluate` (same grades). The seat is random; the other hands are unknown.
+pub fn eval_hand(players: usize, six: &[u8; NR], samples: usize, seed: u64, table: &'static Table) -> Result<String, &'static str> {
+    let ru = Rules::house(players);
+    let base = TablePolicy { table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
+    let mut rng = Rng::new(seed);
+    let seat = rng.below(players as u32) as usize;
+    let mut s = deal_with(&ru, seat, six, &mut rng).ok_or("pick six cards, at most four of a rank")?;
+    s.turn = seat as u8;
+    let mut m = Moves::new();
+    s.legal(&ru, &mut m);
+    let samples = samples.clamp(2, 5000);
+    let e = evaluate_actions(&ru, &s, &base, m.as_slice(), samples, &mut rng);
+    let best = e.best();
+    let scale = 100.0 * (win_prob(&ru, 1.0) - win_prob(&ru, 0.0));
+    let mut o = String::with_capacity(96 * m.n + 64);
+    let _ = write!(o, "{{\"samples\":{},\"best\":{},\"moves\":[", samples, best);
+    for i in 0..m.n {
+        if i > 0 {
+            o.push(',');
         }
-        o.push_str("],");
-    };
-    grid(&mut o, "sum", &|x, y| format!("{:.4}", sum[x][y]));
-    grid(&mut o, "sq", &|x, y| format!("{:.4}", sq[x][y]));
-    grid(&mut o, "n", &|x, y| cnt[x][y].to_string());
-    let list = |v: &[u32; NR]| v.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",");
-    let _ = write!(o, "\"held\":[{}],\"up\":[{}]}}", list(&held), list(&up));
-    o
+        let (d, se) = e.diff(best, i);
+        let loss = d * scale;
+        let _ = write!(o, "{{\"i\":{},\"win\":{:.2},\"loss\":{:.2},\"se\":{:.2},\"grade\":{},\"cards\":", i, 100.0 * win_prob(&ru, e.mean(i)), loss, se * scale, grade(loss, d > 2.0 * se));
+        if let Action::SetUp(x) = m.a[i] {
+            arr(&mut o, &unpack(x));
+        } else {
+            o.push_str("[]");
+        }
+        o.push('}');
+    }
+    o.push_str("]}");
+    Ok(o)
 }
 
 #[cfg(test)]
@@ -565,27 +585,50 @@ mod tests {
     }
 
     #[test]
-    fn setup_matrix_is_antisymmetric_and_likes_tens() {
-        let json = setup_matrix(2, 60, 24, 5, table(2));
-        let grab = |name: &str| -> Vec<Vec<f64>> {
-            let start = json.find(&format!("\"{}\":[[", name)).unwrap() + name.len() + 4;
-            let end = start + json[start..].find("]]").unwrap();
-            json[start..end].split("],[").map(|row| row.trim_matches(|c| c == '[' || c == ']').split(',').map(|v| v.parse().unwrap()).collect()).collect()
+    fn faceup_batch_covers_every_set_and_tens_win_more() {
+        let json = faceup_batch(2, 40, 11, table(2));
+        let grab = |name: &str| -> Vec<u32> {
+            let start = json.find(&format!("\"{}\":[", name)).unwrap() + name.len() + 4;
+            let end = start + json[start..].find(']').unwrap();
+            json[start..end].split(',').map(|v| v.parse().unwrap()).collect()
         };
-        let (sum, n) = (grab("sum"), grab("n"));
-        let mut ten_vs_low = 0.0;
-        for x in 0..NR {
-            assert_eq!(n[x][x], 0.0);
-            for y in 0..NR {
-                assert_eq!(n[x][y], n[y][x]);
-                assert!((sum[x][y] + sum[y][x]).abs() < 0.01);
-            }
-            if (2..=4).contains(&x) {
-                ten_vs_low += sum[R10][x];
+        let (wins, draws) = (grab("wins"), grab("draws"));
+        assert_eq!(wins.len(), N_SETS);
+        assert_eq!(draws.len(), N_SETS);
+        assert!(wins.iter().zip(&draws).all(|(w, d)| w + d <= 40));
+        // sets are in order a <= b <= c: index 0 is 2-2-2; sets of 4/5/6 are the first
+        // with a = 2 (rank index 2); sets with two 10s start where a = b = 8
+        let mut idx = 0;
+        let (mut low, mut tens) = ((0u32, 0u32), (0u32, 0u32));
+        for a in 0..NR {
+            for b in a..NR {
+                for c in b..NR {
+                    if (2..=4).contains(&a) && c <= 4 {
+                        low = (low.0 + wins[idx], low.1 + 40);
+                    }
+                    if a == R10 || b == R10 || c == R10 {
+                        tens = (tens.0 + wins[idx], tens.1 + 40);
+                    }
+                    idx += 1;
+                }
             }
         }
-        // a 10 face-up instead of a 4, 5 or 6 is the clearest result of the study
-        assert!(ten_vs_low > 0.0);
-        assert!(json.contains("\"held\":[") && json.ends_with("]}"));
+        assert_eq!(idx, N_SETS);
+        assert!(tens.0 as f64 / tens.1 as f64 > low.0 as f64 / low.1 as f64 + 0.1);
+    }
+
+    #[test]
+    fn eval_hand_lists_every_split() {
+        let mut six = [0u8; NR];
+        for r in [R3, R3, R2, R10, 3, 9] {
+            six[r] += 1;
+        }
+        let json = eval_hand(3, &six, 30, 4, table(3)).unwrap();
+        // five ranks, one of them twice: 4 sets without a 3, 6 with one, 4 with both
+        assert_eq!(json.matches("\"cards\":[").count(), 14);
+        assert!(json.contains("\"grade\":0"));
+        six[R3] += 3;
+        assert!(eval_hand(3, &six, 30, 4, table(3)).is_err());
+        assert!(eval_hand(3, &[0; NR], 30, 4, table(3)).is_err());
     }
 }

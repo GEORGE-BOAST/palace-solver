@@ -8,11 +8,11 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { Eye, Gamepad2, Grid3x3 } from 'lucide-react';
+import { Eye, Gamepad2, Layers3 } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { queryClient } from './lib/query';
-import { ChartPage } from './routes/ChartPage';
+import { FaceupPage } from './routes/FaceupPage';
 import { PlayPage } from './routes/PlayPage';
 import { RulesSheet } from './routes/RulesSheet';
 import { WatchPage } from './routes/WatchPage';
@@ -36,8 +36,8 @@ function Shell() {
             <Link to="/watch" className={tab} data-testid="nav-watch">
               <Eye className="hidden size-4 min-[420px]:block" /> Watch
             </Link>
-            <Link to="/chart" className={tab} data-testid="nav-chart">
-              <Grid3x3 className="hidden size-4 min-[420px]:block" /> Chart
+            <Link to="/faceup" className={tab} data-testid="nav-faceup">
+              <Layers3 className="hidden size-4 min-[420px]:block" /> Face-up
             </Link>
           </nav>
           <RulesSheet />
@@ -54,7 +54,7 @@ const rootRoute = createRootRoute({ component: Shell });
 const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/', component: PlayPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/watch', component: WatchPage }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/chart', component: ChartPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/faceup', component: FaceupPage }),
 ]);
 
 // hash URLs (#/watch) work on any static host without rewrite rules

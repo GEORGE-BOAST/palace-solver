@@ -1,5 +1,5 @@
 import { EngineError, type PalaceEngine } from './engine';
-import type { Evaluation, GameEvent, GameView } from './types';
+import type { Evaluation, FaceupBatch, GameEvent, GameView, HandEvaluation } from './types';
 
 /** Requests the page sends to the engine worker, and what each one answers. */
 export interface Api {
@@ -20,6 +20,11 @@ export interface Api {
     result: { event: GameEvent; view: GameView };
   };
   evaluate: { args: { game: number; seat: number; samples: number }; result: Evaluation };
+  faceupBatch: { args: { players: number; games: number; seed: number }; result: FaceupBatch };
+  evalHand: {
+    args: { players: number; ranks: number[]; samples: number; seed: number };
+    result: HandEvaluation;
+  };
 }
 
 export type Method = keyof Api;
@@ -63,6 +68,16 @@ export async function handle(
     }
     case 'evaluate':
       return engine.evaluate(req.args.game, req.args.seat, req.args.samples);
+    case 'faceupBatch': {
+      const { players, games, seed } = req.args;
+      if (!engine.hasTable(players)) throw new EngineError('strategy table not loaded');
+      return engine.faceupBatch(players, games, seed);
+    }
+    case 'evalHand': {
+      const { players, ranks, samples, seed } = req.args;
+      if (!engine.hasTable(players)) throw new EngineError('strategy table not loaded');
+      return engine.evalHand(players, ranks, samples, seed);
+    }
   }
 }
 

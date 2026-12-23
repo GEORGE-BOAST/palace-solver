@@ -1,4 +1,4 @@
-import type { Evaluation, GameEvent, GameView, SetupMatrixSums } from './types';
+import type { Evaluation, GameEvent, GameView, FaceupBatch, HandEvaluation } from './types';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -12,7 +12,8 @@ interface Exports {
   pal_apply(h: number, index: number): number;
   pal_step(h: number, policy: number, samples: number): number;
   pal_evaluate(h: number, seat: number, samples: number): number;
-  pal_setup_matrix(players: number, deals: number, samples: number, lo: number, hi: number): number;
+  pal_faceup_batch(players: number, games: number, lo: number, hi: number): number;
+  pal_eval_hand(players: number, cards: number, samples: number, lo: number, hi: number): number;
 }
 
 export class EngineError extends Error {}
@@ -102,12 +103,21 @@ export class PalaceEngine {
   }
 
   /**
-   * Face-up selection study over `deals` random deals (slow: call in small batches and
-   * add the sums). Used by scripts/build-setup-matrix.mjs to make the chart's data.
+   * Wins and draws of all 455 face-up sets (ranks a <= b <= c, in that order) over
+   * `games` games each. Call it in small batches and add the results up.
    */
-  setupMatrix(players: number, deals: number, samples: number, seed: number): SetupMatrixSums {
+  faceupBatch(players: number, games: number, seed: number): FaceupBatch {
     return this.json(
-      this.x.pal_setup_matrix(players, deals, samples, seed >>> 0, Math.floor(seed / 2 ** 32)),
+      this.x.pal_faceup_batch(players, games, seed >>> 0, Math.floor(seed / 2 ** 32)),
+    );
+  }
+
+  /** Win chance of every way to split six cards (ranks 0..12) into face-up and hand. */
+  evalHand(players: number, ranks: number[], samples: number, seed: number): HandEvaluation {
+    if (ranks.length !== 6) throw new EngineError('pick six cards');
+    const packed = ranks.reduce((acc, r, k) => acc | ((r & 15) << (4 * k)), 0);
+    return this.json(
+      this.x.pal_eval_hand(players, packed, samples, seed >>> 0, Math.floor(seed / 2 ** 32)),
     );
   }
 }

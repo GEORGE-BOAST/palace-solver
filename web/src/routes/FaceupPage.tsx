@@ -1,0 +1,372 @@
+import { useQuery } from '@tanstack/react-query';
+import { Eraser, LoaderCircle, Pause, Play, Shuffle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Card, EmptySlot } from '../components/Card';
+import { GradeBadge } from '../components/Grade';
+import { Button, Field, Panel, Segmented } from '../components/ui';
+import { engineClient, randomSeed } from '../engine/client';
+import { expand, rankName } from '../lib/cards';
+import { containsAll, faceupController, rankAverages, rankSets, ROUND } from '../lib/faceup';
+import { useSettings } from '../lib/settings';
+import { useStore } from '../lib/store';
+
+const RANKS = Array.from({ length: 13 }, (_, r) => r);
+
+/** Pick up to `max` cards by rank (at most four of each). */
+function RankPicker({
+  value,
+  onChange,
+  max,
+  label,
+  testId,
+}: {
+  value: number[];
+  onChange: (v: number[]) => void;
+  max: number;
+  label: string;
+  testId: string;
+}) {
+  const count = (r: number) => value.filter((x) => x === r).length;
+  const add = (r: number) => {
+    if (value.length < max && count(r) < 4) onChange([...value, r].toSorted((a, b) => a - b));
+  };
+  const removeAt = (k: number) => onChange(value.filter((_, j) => j !== k));
+  return (
+    <div className="flex flex-col gap-2" data-testid={testId}>
+      <div
+        className="flex min-h-12 flex-wrap items-center gap-1.5"
+        aria-label={`${label}: chosen cards`}
+      >
+        {value.map((r, k) => (
+          <Card
+            key={k}
+            rank={r}
+            copy={k}
+            size="sm"
+            onClick={() => removeAt(k)}
+            testId={`${testId}-chosen`}
+          />
+        ))}
+        {Array.from({ length: max - value.length }, (_, k) => (
+          <EmptySlot key={k} size="sm" />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-1" role="group" aria-label={`${label}: add a card`}>
+        {RANKS.map((r) => (
+          <button
+            key={r}
+            type="button"
+            disabled={value.length >= max || count(r) >= 4}
+            onClick={() => add(r)}
+            data-testid={`${testId}-add-${r}`}
+            aria-label={`Add ${rankName(r)}`}
+            className="min-h-10 min-w-9 rounded-lg bg-white/10 px-2 text-sm font-bold ring-1 ring-white/20 transition ring-inset hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-gold disabled:opacity-30"
+          >
+            {rankName(r)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Cards({ ranks }: { ranks: number[] }) {
+  return (
+    <span className="inline-flex gap-0.5">
+      {ranks.map((r, k) => (
+        <Card key={k} rank={r} copy={k} size="xs" />
+      ))}
+    </span>
+  );
+}
+
+/** Part 1: the six cards in front of you, every way to split them. */
+function SixCards({ players }: { players: number }) {
+  const [six, setSix] = useState<number[]>([]);
+  const samples = useSettings().gradeSamples;
+  const ready = six.length === 6;
+  const result = useQuery({
+    queryKey: ['eval-hand', players, six.join('.'), samples],
+    queryFn: () =>
+      engineClient().call('evalHand', { players, ranks: six, samples, seed: randomSeed() }),
+    enabled: ready,
+    staleTime: Infinity,
+  });
+
+  const randomDeal = () => {
+    const deck = RANKS.flatMap((r) => [r, r, r, r]);
+    const out: number[] = [];
+    for (let k = 0; k < 6; k++)
+      out.push(deck.splice(Math.floor(Math.random() * deck.length), 1)[0]!);
+    setSix(out.toSorted((a, b) => a - b));
+  };
+
+  const best = result.data?.best;
+  // best first; ties in the estimate keep the engine's pick on top
+  const rows = result.data
+    ? result.data.moves.toSorted(
+        (a, b) => Number(b.i === best) - Number(a.i === best) || b.win - a.win,
+      )
+    : [];
+  return (
+    <Panel>
+      <h2 className="text-lg font-bold">Your six cards</h2>
+      <p className="mt-1 mb-3 text-sm text-felt-300">
+        Enter the six cards you were dealt to see every way of choosing three to go face-up, best
+        first. Worked out on the spot from {samples} simulated games per choice.
+      </p>
+      <RankPicker value={six} onChange={setSix} max={6} label="Your six cards" testId="six" />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button onClick={randomDeal} data-testid="six-random">
+          <Shuffle className="size-4" /> Random deal
+        </Button>
+        <Button variant="ghost" onClick={() => setSix([])} disabled={six.length === 0}>
+          <Eraser className="size-4" /> Clear
+        </Button>
+      </div>
+
+      <div className="mt-3" aria-live="polite">
+        {!ready && (
+          <p className="text-sm text-felt-300">
+            {six.length === 0 ? 'Pick six cards above.' : `${6 - six.length} more to go.`}
+          </p>
+        )}
+        {ready && result.isPending && (
+          <p className="flex items-center gap-2 text-sm text-felt-300" role="status">
+            <LoaderCircle className="size-4 animate-spin" /> Simulating…
+          </p>
+        )}
+        {result.isError && (
+          <p className="text-sm text-rose-200" role="alert">
+            {result.error.message}
+          </p>
+        )}
+        {ready && result.data && (
+          <>
+            <div className="mb-1 grid grid-cols-[3.5rem_1fr_1fr_auto] gap-2 px-2 text-[0.65rem] font-semibold tracking-wider text-felt-300 uppercase">
+              <span className="text-right">Win</span>
+              <span>Face-up</span>
+              <span>Keep in hand</span>
+              <span>Cost</span>
+            </div>
+            <ol className="flex flex-col gap-1" data-testid="six-results">
+              {rows.map((m) => {
+                const upRanks = expand(m.cards);
+                const hand = [...six];
+                for (const r of upRanks) hand.splice(hand.indexOf(r), 1);
+                const best = m.i === result.data.best;
+                return (
+                  <li
+                    key={m.i}
+                    className={`grid grid-cols-[3.5rem_1fr_1fr_auto] items-center gap-2 rounded-lg px-2 py-1 text-sm ${
+                      best ? 'bg-white/15 ring-1 ring-gold/60' : 'bg-white/5'
+                    }`}
+                  >
+                    <span className="text-right font-bold tabular-nums">{m.win.toFixed(1)}%</span>
+                    <Cards ranks={upRanks} />
+                    <Cards ranks={hand} />
+                    <span className="flex min-w-16 items-center justify-end gap-1.5 text-xs tabular-nums">
+                      {best ? (
+                        <span className="font-semibold text-emerald-300">best</span>
+                      ) : m.grade === 0 ? (
+                        <span
+                          className="text-felt-300"
+                          title="Within the margin of error of the best choice"
+                        >
+                          −{Math.max(0, m.loss).toFixed(1)} (within noise)
+                        </span>
+                      ) : (
+                        <>
+                          <span>−{m.loss.toFixed(1)}</span>
+                          <GradeBadge grade={m.grade} />
+                        </>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="mt-2 text-xs text-felt-300">
+              Cost is points of win chance below the best choice; the label is the grade that choice
+              would get in a game.
+            </p>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/** Part 2: all 455 possible face-up sets, ranked by simulation running in the page. */
+function SetRanking({ players }: { players: number }) {
+  const st = useStore(faceupController.store);
+  const [need, setNeed] = useState<number[]>([]);
+  const [all, setAll] = useState(false);
+
+  useEffect(() => {
+    faceupController.setPlayers(players);
+    // fill in a first round straight away; further rounds are on request
+    if (faceupController.store.get().totals.games < ROUND) void faceupController.start();
+    return () => faceupController.stop();
+  }, [players]);
+
+  const current = st.players === players;
+  const ranked = useMemo(
+    () => (current ? rankSets(st.totals, players) : []),
+    [current, st.totals, players],
+  );
+  const position = useMemo(() => new Map(ranked.map((r, k) => [r.index, k + 1])), [ranked]);
+  const shown = ranked.filter((r) => containsAll(r.ranks, need));
+  const visible = all ? shown : shown.slice(0, 25);
+  const averages = useMemo(() => rankAverages(ranked), [ranked]);
+  const byCard = RANKS.toSorted((a, b) => averages[b]! - averages[a]!);
+  const games = current ? st.totals.games : 0;
+  const margin = ranked.length ? ranked[Math.floor(ranked.length / 2)]!.margin : 0;
+  const top = ranked[0]?.win ?? 100;
+
+  return (
+    <Panel>
+      <h2 className="text-lg font-bold">Every face-up set, ranked</h2>
+      <p className="mt-1 text-sm text-felt-300">
+        Win chance when your three face-up cards are exactly these, your hand is three random other
+        cards, and everyone plays the solver&apos;s strategy. All 455 possible sets are simulated
+        here in your browser; the numbers sharpen as more games are played.
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          data-testid="rank-toggle"
+          onClick={() => (st.running ? faceupController.stop() : void faceupController.start())}
+        >
+          {st.running ? <Pause className="size-4" /> : <Play className="size-4" />}
+          {st.running ? 'Pause' : games >= st.target ? `Simulate ${ROUND} more` : 'Simulate'}
+        </Button>
+        <p className="text-sm" role="status" data-testid="rank-progress" data-games={games}>
+          <b className="tabular-nums">{games.toLocaleString()}</b> games per set
+          {games > 0 && (
+            <span className="text-felt-300">
+              {' '}
+              · each number is good to about ±{margin.toFixed(1)}
+            </span>
+          )}
+        </p>
+        {games > 0 && !st.running && (
+          <button
+            type="button"
+            className="ml-auto text-xs text-felt-300 underline underline-offset-2 hover:text-felt-100"
+            onClick={() => faceupController.reset()}
+          >
+            start over
+          </button>
+        )}
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/40" aria-hidden="true">
+        <div
+          className="h-full rounded-full bg-gold transition-[width]"
+          style={{ width: `${Math.min(100, (100 * games) / st.target)}%` }}
+        />
+      </div>
+      {st.error && (
+        <p className="mt-2 text-sm text-rose-200" role="alert">
+          {st.error}
+        </p>
+      )}
+
+      {ranked.length > 0 && (
+        <>
+          <h3 className="mt-4 text-xs font-semibold tracking-wide text-felt-300 uppercase">
+            By card · average of the sets that contain it
+          </h3>
+          <ol className="mt-1.5 flex flex-wrap gap-x-2 gap-y-2" data-testid="by-card">
+            {byCard.map((r) => (
+              <li key={r} className="flex flex-col items-center gap-0.5" data-rank={r}>
+                <Card rank={r} size="xs" />
+                <span className="text-[0.7rem] font-semibold tabular-nums">
+                  {averages[r]!.toFixed(0)}%
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-4">
+            <Field label="Only sets that contain (up to three cards)">
+              <RankPicker value={need} onChange={setNeed} max={3} label="Filter" testId="need" />
+            </Field>
+          </div>
+
+          <div className="mt-3 mb-1 flex items-baseline justify-between text-xs text-felt-300">
+            <span>
+              {shown.length} of {ranked.length} sets
+            </span>
+            <span>chance level is {(100 / players).toFixed(0)}%</span>
+          </div>
+          <ol className="flex flex-col gap-1" data-testid="rank-list">
+            {visible.map((row) => (
+              <li
+                key={row.index}
+                data-set={row.ranks.join('-')}
+                className="grid grid-cols-[2rem_auto_1fr_auto] items-center gap-2 rounded-lg bg-white/5 px-2 py-1 text-sm"
+              >
+                <span className="text-right text-xs text-felt-300 tabular-nums">
+                  {position.get(row.index)}
+                </span>
+                <span className="flex gap-0.5">
+                  {row.ranks.map((r, k) => (
+                    <Card key={k} rank={r} copy={k} size="xs" />
+                  ))}
+                </span>
+                <span className="h-2 overflow-hidden rounded-full bg-black/30" aria-hidden="true">
+                  <span
+                    className="block h-full rounded-full bg-felt-300"
+                    style={{ width: `${(100 * row.win) / top}%` }}
+                  />
+                </span>
+                <span className="text-right tabular-nums">
+                  <b>{row.win.toFixed(1)}%</b>{' '}
+                  <span className="text-xs text-felt-300">±{row.margin.toFixed(1)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {shown.length > 25 && (
+            <Button variant="ghost" className="mt-2" onClick={() => setAll(!all)}>
+              {all ? 'Show the top 25' : `Show all ${shown.length}`}
+            </Button>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+export function FaceupPage() {
+  const settings = useSettings();
+  const [players, setPlayers] = useState(settings.players);
+  return (
+    <div className="flex flex-col gap-3">
+      <Panel>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="max-w-2xl">
+            <h2 className="text-lg font-bold">Which three cards go face-up?</h2>
+            <p className="mt-1 text-sm text-felt-300">
+              Nothing on this page is a fixed table: both tools run the solver in your browser.
+            </p>
+          </div>
+          <Field label="Players">
+            <Segmented
+              label="Number of players"
+              value={String(players)}
+              onChange={(v) => setPlayers(Number(v))}
+              options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
+            />
+          </Field>
+        </div>
+      </Panel>
+      <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
+        <SixCards key={players} players={players} />
+        <SetRanking players={players} />
+      </div>
+    </div>
+  );
+}

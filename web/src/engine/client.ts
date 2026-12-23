@@ -40,6 +40,11 @@ export class EngineClient {
   }
 }
 
+/** Identifies the strategy table in use (its file name carries a content hash). */
+export function tableId(players: number): string {
+  return (manifest.tables as Record<string, string>)[String(players)] ?? '';
+}
+
 let shared: EngineClient | undefined;
 export function engineClient(): EngineClient {
   shared ??= new EngineClient();

@@ -131,6 +131,28 @@ describe('PalaceEngine', () => {
   });
 });
 
+describe('face-up tools', () => {
+  it('plays every face-up set and returns wins and draws in a fixed order', () => {
+    const b = engine.faceupBatch(3, 4, 77);
+    expect(b.games).toBe(4);
+    expect(b.wins).toHaveLength(455);
+    expect(b.draws).toHaveLength(455);
+    expect(b.wins.every((w, i) => w + b.draws[i]! <= 4)).toBe(true);
+    expect(sum(b.wins)).toBeGreaterThan(0);
+  });
+
+  it('values every split of six given cards', () => {
+    // 3 3 2 10 5 J
+    const e = engine.evalHand(2, [1, 1, 0, 8, 3, 9], 40, 5);
+    expect(e.moves).toHaveLength(14);
+    expect(e.moves.every((m) => sum(m.cards) === 3)).toBe(true);
+    expect(e.moves[e.best]!.loss).toBe(0);
+    // five of a rank cannot be dealt
+    expect(() => engine.evalHand(2, [1, 1, 1, 1, 1, 9], 40, 5)).toThrow(/six cards/);
+    expect(() => engine.evalHand(2, [1, 2], 40, 5)).toThrow();
+  });
+});
+
 describe('worker protocol', () => {
   const fetchBytes = async (url: string) => {
     const m = /blueprint-(\d)p/.exec(url);
@@ -176,6 +198,16 @@ describe('worker protocol', () => {
       error: 'no such move',
     });
     expect(await call('apply', { game, index: 0, seat: 1 })).toMatchObject({ ok: true });
+    expect(await call('faceupBatch', { players: 2, games: 1, seed: 3 })).toMatchObject({
+      ok: true,
+      result: { games: 1 },
+    });
+    expect(
+      await call('evalHand', { players: 2, ranks: [0, 1, 2, 3, 4, 5], samples: 10, seed: 3 }),
+    ).toMatchObject({ ok: true });
+    expect(await call('faceupBatch', { players: 9, games: 1, seed: 3 })).toMatchObject({
+      ok: false,
+    });
     expect(await call('freeGame', { game })).toMatchObject({ ok: true, result: null });
     expect(await call('view', { game, seat: 1 })).toMatchObject({ ok: false });
   });

@@ -88,16 +88,20 @@ export interface Evaluation {
   moves: MoveEval[];
 }
 
-/** Raw sums from the face-up selection study (see wasm/src/api.rs `setup_matrix`). */
-export interface SetupMatrixSums {
+/** Results for every face-up set, in the order of `faceupSets()` (see lib/faceup.ts). */
+export interface FaceupBatch {
   players: number;
-  deals: number;
+  /** games played per set in this batch */
+  games: number;
+  wins: number[];
+  draws: number[];
+}
+
+export interface HandEvaluation {
   samples: number;
-  sum: number[][];
-  sq: number[][];
-  n: number[][];
-  held: number[];
-  up: number[];
+  best: number;
+  /** one entry per distinct choice; `cards` are the face-up cards as rank counts */
+  moves: (MoveEval & { cards: RankCounts })[];
 }
 
 export const GRADES = ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'] as const;
