@@ -1,4 +1,4 @@
-import type { Evaluation, GameEvent, GameView } from './types';
+import type { Evaluation, GameEvent, GameView, SetupMatrixSums } from './types';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -12,6 +12,7 @@ interface Exports {
   pal_apply(h: number, index: number): number;
   pal_step(h: number, policy: number, samples: number): number;
   pal_evaluate(h: number, seat: number, samples: number): number;
+  pal_setup_matrix(players: number, deals: number, samples: number, lo: number, hi: number): number;
 }
 
 export class EngineError extends Error {}
@@ -98,5 +99,15 @@ export class PalaceEngine {
   /** Win chance of every legal move for `seat`, which must be the seat to act. */
   evaluate(game: number, seat: number, samples: number): Evaluation {
     return this.json(this.x.pal_evaluate(game, seat, samples));
+  }
+
+  /**
+   * Face-up selection study over `deals` random deals (slow: call in small batches and
+   * add the sums). Used by scripts/build-setup-matrix.mjs to make the chart's data.
+   */
+  setupMatrix(players: number, deals: number, samples: number, seed: number): SetupMatrixSums {
+    return this.json(
+      this.x.pal_setup_matrix(players, deals, samples, seed >>> 0, Math.floor(seed / 2 ** 32)),
+    );
   }
 }

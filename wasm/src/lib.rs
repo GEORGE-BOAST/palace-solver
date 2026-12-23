@@ -156,3 +156,19 @@ pub extern "C" fn pal_step(h: u32, policy: u32, samples: u32) -> u32 {
 pub extern "C" fn pal_evaluate(h: u32, seat: u32, samples: u32) -> u32 {
     with_game(h, |g| g.evaluate(seat as usize, samples as usize))
 }
+
+/// Face-up selection study (see `api::setup_matrix`): sums over `deals` random deals,
+/// `samples` rollouts per choice. Slow: call it in small batches.
+#[no_mangle]
+pub extern "C" fn pal_setup_matrix(players: u32, deals: u32, samples: u32, seed_lo: u32, seed_hi: u32) -> u32 {
+    CTX.with(|c| {
+        let mut c = c.borrow_mut();
+        match c.tables.get(players as usize).copied().flatten() {
+            Some(t) if (2..=4).contains(&players) => {
+                let s = setup_matrix(players as usize, deals.min(100_000) as usize, samples.clamp(2, 5000) as usize, ((seed_hi as u64) << 32) | seed_lo as u64, t);
+                emit(&mut c, s)
+            }
+            _ => err(&mut c, "strategy table not loaded"),
+        }
+    })
+}

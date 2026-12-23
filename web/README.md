@@ -13,6 +13,10 @@ server; `dist/` is a plain static site.
 - **Watch**: simulated games between any mix of players (solver table, solver with search,
   casual heuristic, lowest card, random) with all hands visible, play/pause, step and speed.
 
+- **Chart**: which cards to put face-up. For every pair of ranks, how much win chance it is
+  worth to put one face-up and keep the other in hand, for 2, 3 and 4 players, with the
+  resulting priority order.
+
 ## Requirements
 
 - Node 20+ and [pnpm](https://pnpm.io)
@@ -43,7 +47,14 @@ The wasm crate has its own tests: `cd ../wasm && cargo test --release`.
 2. copies the three strategy tables to `public/strategy/blueprint-Np.<content-hash>.bin`,
 3. writes `src/engine/generated/manifest.json` so the app knows the file names.
 
-These generated files are not committed. Retrained tables are picked up by the next build;
+The Chart page's numbers are precomputed and committed in `src/data/setup-matrix.json`.
+Regenerate them after retraining the tables (a few minutes per player count on one core):
+
+```bash
+node scripts/build-setup-matrix.mjs --deals 1500 --samples 150
+```
+
+The files written by `prepare-assets.mjs` are not committed. Retrained tables are picked up by the next build;
 nothing else needs to change as long as the file format stays the same. Set
 `SKIP_WASM_BUILD=1` to reuse an existing `palace.wasm` on a machine without Rust.
 

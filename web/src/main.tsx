@@ -8,17 +8,18 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { Eye, Gamepad2 } from 'lucide-react';
+import { Eye, Gamepad2, Grid3x3 } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { queryClient } from './lib/query';
+import { ChartPage } from './routes/ChartPage';
 import { PlayPage } from './routes/PlayPage';
 import { RulesSheet } from './routes/RulesSheet';
 import { WatchPage } from './routes/WatchPage';
 import './styles.css';
 
 const tab =
-  'inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-felt-100/80 transition focus-visible:outline-2 focus-visible:outline-gold data-[status=active]:bg-felt-100 data-[status=active]:text-felt-900';
+  'inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm sm:px-3 font-semibold text-felt-100/80 transition focus-visible:outline-2 focus-visible:outline-gold data-[status=active]:bg-felt-100 data-[status=active]:text-felt-900';
 
 function Shell() {
   return (
@@ -30,10 +31,13 @@ function Shell() {
         <div className="flex items-center gap-1">
           <nav aria-label="Mode" className="flex rounded-xl bg-black/25 p-1 ring-1 ring-white/10">
             <Link to="/" className={tab} activeOptions={{ exact: true }} data-testid="nav-play">
-              <Gamepad2 className="size-4" /> Play
+              <Gamepad2 className="hidden size-4 min-[420px]:block" /> Play
             </Link>
             <Link to="/watch" className={tab} data-testid="nav-watch">
-              <Eye className="size-4" /> Watch
+              <Eye className="hidden size-4 min-[420px]:block" /> Watch
+            </Link>
+            <Link to="/chart" className={tab} data-testid="nav-chart">
+              <Grid3x3 className="hidden size-4 min-[420px]:block" /> Chart
             </Link>
           </nav>
           <RulesSheet />
@@ -50,6 +54,7 @@ const rootRoute = createRootRoute({ component: Shell });
 const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/', component: PlayPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/watch', component: WatchPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/chart', component: ChartPage }),
 ]);
 
 // hash URLs (#/watch) work on any static host without rewrite rules

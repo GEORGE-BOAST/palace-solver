@@ -88,6 +88,18 @@ export interface Evaluation {
   moves: MoveEval[];
 }
 
+/** Raw sums from the face-up selection study (see wasm/src/api.rs `setup_matrix`). */
+export interface SetupMatrixSums {
+  players: number;
+  deals: number;
+  samples: number;
+  sum: number[][];
+  sq: number[][];
+  n: number[][];
+  held: number[];
+  up: number[];
+}
+
 export const GRADES = ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'] as const;
 
 export const POLICIES = [
