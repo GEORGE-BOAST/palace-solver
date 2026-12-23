@@ -66,17 +66,18 @@ impl Rules {
             voluntary_pickup: true,
             swap: true,
             last_up_with_hand: true,
-            max_plies: 600,
+            max_plies: 400,
             random_start: true,
             track_obs: false,
         }
     }
 
     /// A miniature two-player Palace small enough to solve and check exactly:
-    /// 10 cards (two each of 2, 5, 10, Q, A), one face-down, one face-up, two in hand.
+    /// 8 cards (two each of 2, 5, 10, A), one face-down, one face-up, two in hand,
+    /// no draw deck, declared a draw after 16 actions.
     pub fn tiny() -> Rules {
         let mut deck = [0u8; NR];
-        for r in [R2, 3, R10, 10, RA] {
+        for r in [R2, 3, R10, RA] {
             deck[r] = 2;
         }
         Rules {
@@ -85,7 +86,7 @@ impl Rules {
             n_up: 1,
             n_down: 1,
             deck,
-            max_plies: 14,
+            max_plies: 16,
             random_start: false,
             track_obs: true,
             ..Rules::house(2)

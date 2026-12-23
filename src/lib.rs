@@ -1,2 +1,9 @@
+pub mod abs;
 pub mod engine;
+pub mod eval;
+pub mod exact;
 pub mod policy;
+pub mod search;
+pub mod table;
+pub mod train;
+pub mod play;
