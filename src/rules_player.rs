@@ -1,0 +1,193 @@
+//! A player made only of rules a person can follow at the table. Each rule can be
+//! switched on separately so its worth can be measured.
+use crate::abs::{card_class, pile_goodies};
+use crate::engine::*;
+use crate::policy::Policy;
+
+#[derive(Clone, Debug)]
+pub struct RuleSet {
+    pub label: String,
+    /// face-up priority by card class (see abs::CLASS_NAMES), best first
+    pub up_order: [usize; 9],
+    /// with a pair/trips as the lowest playable card, play just one copy when the rank is
+    /// at least this (index; 99 = never) and the deck has at least `split_min_deck` cards
+    pub split_min_rank: usize,
+    pub split_min_deck: u8,
+    /// no ordinary play: pick up instead of spending a special when the pile has at most
+    /// this many cards and the deck at least `save_min_deck` (0 = never)
+    pub save_special_max_pile: u8,
+    pub save_min_deck: u8,
+    /// voluntary pick-up with an ordinary play available: when the lowest playable rank is
+    /// at least this (99 = never), pile at most `vol_max_pile`, deck at least `vol_min_deck`
+    pub vol_min_rank: usize,
+    pub vol_max_pile: u8,
+    pub vol_min_deck: u8,
+    /// ... or whenever the pile holds a 2/3/10 and has at most this many cards (0 = never)
+    pub vol_goodie_max_pile: u8,
+    pub vol_goodie_min_deck: u8,
+    /// forced to use a special: preference order of ranks (first = use first)
+    pub special_order: [usize; 3],
+    /// use the 10 before other specials once the pile has this many cards
+    pub ten_first_pile: u8,
+    /// with an ordinary play available, burn with a 10 anyway once the pile is this big (99 = never)
+    pub ten_early_pile: u8,
+    /// when the next opponent is on face-up/face-down cards or has <=2 cards with no deck,
+    /// play the highest ordinary card instead of the lowest
+    pub block_when_opp_close: bool,
+}
+
+impl RuleSet {
+    /// Same behaviour as policy::HeuristicP.
+    pub fn casual() -> RuleSet {
+        RuleSet {
+            label: "casual".into(),
+            up_order: [2, 0, 1, 4, 5, 6, 7, 3, 8],
+            split_min_rank: 99,
+            split_min_deck: 0,
+            save_special_max_pile: 0,
+            save_min_deck: 0,
+            vol_min_rank: 99,
+            vol_max_pile: 0,
+            vol_min_deck: 0,
+            vol_goodie_max_pile: 0,
+            vol_goodie_min_deck: 0,
+            special_order: [R3, R2, R10],
+            ten_first_pile: 6,
+            ten_early_pile: 99,
+            block_when_opp_close: false,
+        }
+    }
+}
+
+pub struct RulesPlayer(pub RuleSet);
+
+impl Policy for RulesPlayer {
+    fn choose(&self, ru: &Rules, s: &State, _rng: &mut Rng) -> Action {
+        let c = &self.0;
+        let p = s.turn as usize;
+        let mut m = Moves::new();
+        s.legal(ru, &mut m);
+        if s.stage == SETUP {
+            let mut hc = [0u8; 9];
+            for r in 0..NR {
+                hc[card_class(ru, r)] += s.hand[p][r];
+            }
+            let mut want = [0u8; 9];
+            let mut left = ru.n_up;
+            for &cl in &c.up_order {
+                let k = hc[cl].min(left);
+                want[cl] = k;
+                left -= k;
+            }
+            // among choices with that class mix, the highest ranks
+            let mut best = m.a[0];
+            let mut bv = -1i32;
+            for &a in m.as_slice() {
+                if let Action::SetUp(x) = a {
+                    let u = unpack(x);
+                    let mut sig = [0u8; 9];
+                    let mut sum = 0;
+                    for r in 0..NR {
+                        sig[card_class(ru, r)] += u[r];
+                        sum += u[r] as i32 * r as i32;
+                    }
+                    if sig == want && sum > bv {
+                        bv = sum;
+                        best = a;
+                    }
+                }
+            }
+            return best;
+        }
+        match s.zone(p) {
+            Zone::Hand => {
+                let h = &s.hand[p];
+                let up_extra = |r: usize| if ru.last_up_with_hand && s.deck_n == 0 && h[r] == s.hand_n[p] { s.up[p][r] } else { 0 };
+                let all = |r: usize| Action::Play { rank: r as u8, n: h[r], up: up_extra(r) };
+                let (mut low, mut high) = (None, None);
+                for r in 0..NR {
+                    if h[r] > 0 && !ru.is_special(r) && s.can_play(ru, r) {
+                        if low.is_none() {
+                            low = Some(r);
+                        }
+                        high = Some(r);
+                    }
+                }
+                let can_pick = s.pile_n > 0 && ru.voluntary_pickup;
+                if let Some(l) = low {
+                    // complete four of a kind whenever possible
+                    if ru.four_burn {
+                        for r in l..NR {
+                            if h[r] > 0 && !ru.is_special(r) && s.can_play(ru, r) {
+                                let on_top = if s.top == r as i8 { s.run } else { 0 };
+                                if h[r] + on_top >= 4 {
+                                    return all(r);
+                                }
+                            }
+                        }
+                    }
+                    if ru.burn10 && h[R10] > 0 && s.pile_n >= c.ten_early_pile {
+                        return Action::Play { rank: R10 as u8, n: 1, up: 0 };
+                    }
+                    if can_pick {
+                        if l >= c.vol_min_rank && s.pile_n <= c.vol_max_pile && s.deck_n >= c.vol_min_deck {
+                            return Action::Pickup;
+                        }
+                        if pile_goodies(ru, s) > 0 && s.pile_n <= c.vol_goodie_max_pile && s.deck_n >= c.vol_goodie_min_deck {
+                            return Action::Pickup;
+                        }
+                    }
+                    if c.block_when_opp_close {
+                        let o = (p + 1) % ru.n_players;
+                        let close = s.zone(o) != Zone::Hand || (s.deck_n == 0 && s.hand_n[o] <= 2);
+                        if close {
+                            return all(high.unwrap());
+                        }
+                    }
+                    if h[l] >= 2 && l >= c.split_min_rank && s.deck_n >= c.split_min_deck {
+                        return Action::Play { rank: l as u8, n: 1, up: 0 };
+                    }
+                    return all(l);
+                }
+                // no ordinary play
+                let has_special = [R2, R3, R10].iter().any(|&r| ru.is_special(r) && h[r] > 0);
+                if !has_special {
+                    return Action::Pickup;
+                }
+                if can_pick && s.pile_n <= c.save_special_max_pile && s.deck_n >= c.save_min_deck {
+                    return Action::Pickup;
+                }
+                if ru.burn10 && h[R10] > 0 && s.pile_n >= c.ten_first_pile {
+                    return Action::Play { rank: R10 as u8, n: 1, up: 0 };
+                }
+                for &r in &c.special_order {
+                    if ru.is_special(r) && h[r] > 0 {
+                        let only = h[r] == s.hand_n[p];
+                        return Action::Play { rank: r as u8, n: if only { h[r] } else { 1 }, up: if only { up_extra(r) } else { 0 } };
+                    }
+                }
+                unreachable!()
+            }
+            Zone::Up => {
+                // lowest ordinary legal card (all copies), else a special, else take the worst card
+                let u = &s.up[p];
+                for r in 0..NR {
+                    if u[r] > 0 && !ru.is_special(r) && s.can_play(ru, r) {
+                        return Action::Play { rank: r as u8, n: 0, up: u[r] };
+                    }
+                }
+                for &r in &c.special_order {
+                    if ru.is_special(r) && u[r] > 0 {
+                        return Action::Play { rank: r as u8, n: 0, up: 1 };
+                    }
+                }
+                let r = (0..NR).find(|&r| u[r] > 0 && !ru.is_special(r)).or((0..NR).find(|&r| u[r] > 0)).unwrap();
+                Action::PickupTake(r as u8)
+            }
+            _ => m.a[0],
+        }
+    }
+    fn name(&self) -> String {
+        self.0.label.clone()
+    }
+}

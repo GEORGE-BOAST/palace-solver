@@ -8,3 +8,4 @@ pub mod table;
 pub mod train;
 pub mod play;
 pub mod study;
+pub mod rules_player;
