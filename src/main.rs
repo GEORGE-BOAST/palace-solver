@@ -24,6 +24,7 @@ fn main() {
         Some("eval") => cmd_eval(&args),
         Some("play") => cmd_play(&args),
         Some("study") => cmd_study(&args),
+        Some("ladder") => cmd_ladder(&args),
         _ => eprintln!("usage: palace exact | train | eval | study | play   (see README)"),
     }
 }
@@ -131,7 +132,7 @@ fn cmd_eval(args: &[String]) {
     let sp = SearchPolicy { base: &bp, samples: search };
     let hero: &dyn Policy = if search > 0 { &sp } else { &bp };
     println!("{} players, hero = {} ({} info sets). Chance level is {:.1}%.", n, hero.name(), table.len(), 100.0 / n as f64);
-    let opps: [&dyn Policy; 3] = [&RandomP, &LowestP, &HeuristicP];
+    let opps: Vec<&dyn Policy> = if search > 0 { vec![&HeuristicP] } else { vec![&RandomP, &LowestP, &HeuristicP] };
     for o in opps {
         let r = play_match(&ru, hero, o, games, threads, 11);
         println!("  vs {:<17} {}", o.name(), r.line());
@@ -169,5 +170,74 @@ fn cmd_study(args: &[String]) {
     }
     if what == "all" || what == "play" {
         palace::study::study_play(&ru, &bp, arg(args, "--games", 3000), arg(args, "--samples", 300), threads, arg(args, "--rate", 0.15));
+    }
+}
+
+/// Human-followable rules, added one at a time, each measured against the casual
+/// heuristic and against the solver's table.
+fn cmd_ladder(args: &[String]) {
+    use palace::rules_player::*;
+    let n: usize = arg(args, "--players", 2);
+    let games: u64 = arg(args, "--games", 40_000);
+    let threads: usize = arg(args, "--threads", 3);
+    let ru = Rules::house(n);
+    let table = Table::load(&blueprint_path(n)).expect("blueprint file");
+    let bp = TablePolicy { table: &table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
+    let mut sets: Vec<RuleSet> = Vec::new();
+    let mut r = RuleSet::casual();
+    r.label = "0. casual baseline (10/2/3 face-up, lowest card, specials last, 10 on big piles)".into();
+    sets.push(r.clone());
+    r.up_order = [2, 4, 1, 5, 0, 6, 3, 7, 8];
+    r.label = "1. + face-up order 10, A, 3, K, 2, then high cards (7 above 8/9)".into();
+    sets.push(r.clone());
+    r.special_order = [R2, R3, R10];
+    r.ten_first_pile = 99;
+    r.label = "2. + forced to use a special: 2 first, then 3, keep the 10 for last".into();
+    sets.push(r.clone());
+    r.dump_last_specials = true;
+    r.label = "3. + last hand cards all the same special: play them all at once".into();
+    sets.push(r.clone());
+    r.split_min_rank = 12;
+    r.label = "4. + never play two aces together (one at a time)".into();
+    sets.push(r.clone());
+    r.vol_min_rank = 12;
+    r.vol_max_pile = 8;
+    r.vol_min_deck = 7;
+    r.label = "5. + while 7+ cards remain in the deck: pick up a pile of 8 or fewer rather than play an ace".into();
+    sets.push(r.clone());
+    r.keep_ten_max_pile = 8;
+    r.label = "6. + only a 10 playable, pile of 8 or fewer, deck not empty: pick up, keep the 10".into();
+    sets.push(r.clone());
+    let variants: Vec<(&str, Box<dyn Fn(&mut RuleSet)>)> = vec![
+        ("7a. (variant) step 5 also for kings", Box::new(|x| x.vol_min_rank = 11)),
+        ("7b. (variant) step 5 also for kings and queens/jacks", Box::new(|x| x.vol_min_rank = 9)),
+        ("7c. (variant) step 5 for any pile size", Box::new(|x| x.vol_max_pile = 60)),
+        ("7d. (variant) step 5 only while 13+ in deck", Box::new(|x| x.vol_min_deck = 13)),
+        ("7d2. (variant) step 5 while 3+ in deck", Box::new(|x| x.vol_min_deck = 3)),
+        ("7e. (variant) step 6 for any pile size", Box::new(|x| x.keep_ten_max_pile = 60)),
+        ("7f. (variant) early (13+ in deck), no ordinary play, pile of 8 or fewer: pick up rather than spend any special", Box::new(|x| { x.save_special_max_pile = 8; x.save_min_deck = 13 })),
+        ("7g. (variant) early: pick up any pile of 3 or fewer holding a 2, 3 or 10", Box::new(|x| { x.vol_goodie_max_pile = 3; x.vol_goodie_min_deck = 13 })),
+        ("7h. (variant) early: pick up any pile of 8 or fewer holding a 2, 3 or 10", Box::new(|x| { x.vol_goodie_max_pile = 8; x.vol_goodie_min_deck = 13 })),
+        ("7i. (variant) never split aces after all", Box::new(|x| x.split_min_rank = 99)),
+        ("7j. (variant) also play kings one at a time", Box::new(|x| x.split_min_rank = 11)),
+        ("7k. (variant) spend a 2 or 3 before an ace", Box::new(|x| x.special_over_rank = 12)),
+        ("7l. (variant) burn any pile of 9+ with a 10 even with an ordinary play", Box::new(|x| x.ten_early_pile = 9)),
+        ("7m. (variant) opponent nearly out: play highest card, not lowest", Box::new(|x| x.block_when_opp_close = true)),
+        ("7n. (variant) forced special order 3, 2, 10 instead", Box::new(|x| x.special_order = [R3, R2, R10])),
+    ];
+    for (name, f) in variants {
+        let mut x = r.clone();
+        f(&mut x);
+        x.label = name.into();
+        sets.push(x);
+    }
+    println!("{} players, {} games per match. Win rate of the rule set (chance = {:.1}%):", n, games, 100.0 / n as f64);
+    println!("{:<112} {:>22} {:>22}", "", "vs casual heuristic", "vs solver table");
+    for rs in sets {
+        let pl = RulesPlayer(rs.clone());
+        let a = play_match(&ru, &pl, &HeuristicP, games, threads, 21);
+        let b = play_match(&ru, &pl, &bp, games, threads, 22);
+        let f = |m: MatchResult| { let (lo, hi) = m.ci(); format!("{:5.1}% ({:.1}-{:.1})", 100.0 * m.rate(), 100.0 * lo, 100.0 * hi) };
+        println!("{:<112} {:>22} {:>22}", rs.label, f(a), f(b));
     }
 }

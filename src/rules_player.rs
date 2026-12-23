@@ -34,6 +34,14 @@ pub struct RuleSet {
     /// when the next opponent is on face-up/face-down cards or has <=2 cards with no deck,
     /// play the highest ordinary card instead of the lowest
     pub block_when_opp_close: bool,
+    /// if the only ordinary play is an ace (or better than this rank index; 99 = off),
+    /// spend a 2 or 3 instead and keep the ace
+    pub special_over_rank: usize,
+    /// only a 10 to play, deck not empty, pile at most this big: pick up instead (0 = never)
+    pub keep_ten_max_pile: u8,
+    /// when the whole hand is one special rank (deck empty), play all of them together
+    /// (with matching face-up cards) instead of one at a time
+    pub dump_last_specials: bool,
 }
 
 impl RuleSet {
@@ -55,6 +63,9 @@ impl RuleSet {
             ten_first_pile: 6,
             ten_early_pile: 99,
             block_when_opp_close: false,
+            special_over_rank: 99,
+            keep_ten_max_pile: 0,
+            dump_last_specials: false,
         }
     }
 }
@@ -144,6 +155,13 @@ impl Policy for RulesPlayer {
                             return all(high.unwrap());
                         }
                     }
+                    if l >= c.special_over_rank {
+                        for r in [R2, R3] {
+                            if ru.is_special(r) && h[r] > 0 {
+                                return Action::Play { rank: r as u8, n: 1, up: 0 };
+                            }
+                        }
+                    }
                     if h[l] >= 2 && l >= c.split_min_rank && s.deck_n >= c.split_min_deck {
                         return Action::Play { rank: l as u8, n: 1, up: 0 };
                     }
@@ -157,12 +175,16 @@ impl Policy for RulesPlayer {
                 if can_pick && s.pile_n <= c.save_special_max_pile && s.deck_n >= c.save_min_deck {
                     return Action::Pickup;
                 }
+                let only_ten = ru.burn10 && h[R10] > 0 && !(ru.reset2 && h[R2] > 0) && !(ru.invis3 && h[R3] > 0);
+                if can_pick && only_ten && s.deck_n > 0 && s.pile_n <= c.keep_ten_max_pile {
+                    return Action::Pickup;
+                }
                 if ru.burn10 && h[R10] > 0 && s.pile_n >= c.ten_first_pile {
                     return Action::Play { rank: R10 as u8, n: 1, up: 0 };
                 }
                 for &r in &c.special_order {
                     if ru.is_special(r) && h[r] > 0 {
-                        let only = h[r] == s.hand_n[p];
+                        let only = c.dump_last_specials && h[r] == s.hand_n[p];
                         return Action::Play { rank: r as u8, n: if only { h[r] } else { 1 }, up: if only { up_extra(r) } else { 0 } };
                     }
                 }
@@ -175,6 +197,9 @@ impl Policy for RulesPlayer {
                     if u[r] > 0 && !ru.is_special(r) && s.can_play(ru, r) {
                         return Action::Play { rank: r as u8, n: 0, up: u[r] };
                     }
+                }
+                if ru.burn10 && u[R10] > 0 && s.pile_n >= c.ten_first_pile {
+                    return Action::Play { rank: R10 as u8, n: 0, up: 1 };
                 }
                 for &r in &c.special_order {
                     if ru.is_special(r) && u[r] > 0 {

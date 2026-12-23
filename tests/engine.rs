@@ -265,7 +265,8 @@ fn end_of_game() {
 #[test]
 fn random_games_keep_invariants() {
     for n in 2..=4 {
-        let ru = Rules::house(n);
+        let mut ru = Rules::house(n);
+        ru.max_plies = 3000;
         let mut rng = Rng::new(42 + n as u64);
         let mut finished = 0;
         for _ in 0..3000 {
@@ -280,7 +281,7 @@ fn random_games_keep_invariants() {
             }
             if s.winner >= 0 { finished += 1 }
         }
-        assert!(finished > 1000, "many random games should finish, got {}", finished);
+        assert!(finished > 2900, "nearly all random games should finish, got {}", finished);
     }
 }
 
