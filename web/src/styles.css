@@ -1,0 +1,187 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: ui-rounded, 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-card: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --color-felt-950: #071f13;
+  --color-felt-900: #0b2e1c;
+  --color-felt-800: #114227;
+  --color-felt-700: #17573a;
+  --color-felt-600: #1f6f4a;
+  --color-felt-300: #8fcfa9;
+  --color-felt-100: #dff3e6;
+  --color-card: #fdfaf1;
+  --color-ink: #1c1917;
+  --color-suit-red: #b4232a;
+  --color-gold: #f2c14e;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--color-felt-100);
+  background: radial-gradient(
+      120% 80% at 50% 0%,
+      var(--color-felt-700) 0%,
+      var(--color-felt-900) 55%,
+      var(--color-felt-950) 100%
+    )
+    fixed;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- playing cards ---------- */
+.pcard {
+  --w: 2.75rem;
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  flex: none;
+  width: var(--w);
+  height: calc(var(--w) * 1.42);
+  border-radius: calc(var(--w) * 0.13);
+  background: linear-gradient(160deg, #fffdf7, var(--color-card) 60%, #f1ead6);
+  color: var(--color-ink);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.7) inset,
+    0 0 0 1px rgb(0 0 0 / 0.28),
+    0 2px 5px rgb(0 0 0 / 0.35);
+  font-family: var(--font-card);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+.pcard-xs {
+  --w: 1.5rem;
+}
+.pcard-sm {
+  --w: 2.1rem;
+}
+.pcard-lg {
+  --w: 3.4rem;
+}
+.pcard.red {
+  color: var(--color-suit-red);
+}
+.pcard-xs.red {
+  color: var(--color-ink);
+}
+.pcard .corner {
+  position: absolute;
+  top: calc(var(--w) * 0.09);
+  left: calc(var(--w) * 0.11);
+  font-size: calc(var(--w) * 0.4);
+  letter-spacing: -0.04em;
+}
+.pcard .pip {
+  position: absolute;
+  inset: auto 0 calc(var(--w) * 0.12) 0;
+  text-align: center;
+  font-size: calc(var(--w) * 0.62);
+  font-family: system-ui, sans-serif;
+  font-weight: 400;
+}
+.pcard-xs .corner {
+  position: static;
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--w) * 0.56);
+}
+.pcard-xs .pip {
+  display: none;
+}
+.pcard .tag {
+  position: absolute;
+  top: calc(var(--w) * 0.1);
+  right: calc(var(--w) * 0.1);
+  width: calc(var(--w) * 0.2);
+  height: calc(var(--w) * 0.2);
+  border-radius: 999px;
+  background: var(--color-gold);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+}
+.pcard-xs .tag {
+  display: none;
+}
+.pcard.back {
+  background:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 0.1) 0 3px, transparent 3px 7px),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.1) 0 3px, transparent 3px 7px),
+    linear-gradient(160deg, #8f2433, #5d1420);
+  box-shadow:
+    0 0 0 2px var(--color-card) inset,
+    0 0 0 1px rgb(0 0 0 / 0.35),
+    0 2px 5px rgb(0 0 0 / 0.35);
+}
+.pcard.ghost {
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.22) inset;
+}
+.pcard .count {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: calc(var(--w) * 0.42);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+button.pcard {
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+button.pcard:focus-visible {
+  outline: 3px solid var(--color-gold);
+  outline-offset: 2px;
+}
+button.pcard[aria-pressed='true'] {
+  transform: translateY(-0.6rem);
+  box-shadow:
+    0 0 0 3px var(--color-gold),
+    0 8px 14px rgb(0 0 0 / 0.4);
+}
+
+/* cards of one rank overlap; different ranks sit apart */
+.fan {
+  display: flex;
+}
+.fan > .pcard + .pcard {
+  margin-left: calc(var(--w) * -0.58);
+}
+.fan-xs > .pcard + .pcard {
+  margin-left: calc(var(--w) * -0.45);
+}
+
+/* a spinner that only shows once a calculation has taken noticeably long */
+.late {
+  display: inline-flex;
+  animation: late-appear 0s linear 0.3s both;
+}
+@keyframes late-appear {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.pcard {
+    transition: none;
+  }
+}

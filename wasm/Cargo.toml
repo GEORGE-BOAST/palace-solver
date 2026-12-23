@@ -1,0 +1,22 @@
+[package]
+name = "palace-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "WebAssembly bindings for the Palace solver (plain C ABI, no dependencies)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+palace = { path = ".." }
+
+# standalone: not part of a workspace, so it has its own target directory and profile
+[workspace]
+
+[profile.release]
+opt-level = 3
+debug = false
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

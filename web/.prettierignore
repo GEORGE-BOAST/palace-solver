@@ -1,0 +1,7 @@
+dist
+node_modules
+pnpm-lock.yaml
+src/engine/generated
+public/strategy
+playwright-report
+test-results

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# produced by scripts/prepare-assets.mjs
+src/engine/generated/
+public/strategy/
+playwright-report/
+test-results/

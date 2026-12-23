@@ -1,0 +1,108 @@
+/** Shapes of the JSON the wasm engine returns (see wasm/src/api.rs). */
+
+/** Counts per rank; index 0..12 is 2..Ace. */
+export type RankCounts = number[];
+
+export const RANK_NAMES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+
+export type Stage = 'setup' | 'play' | 'over';
+
+export interface SeatView {
+  handN: number;
+  upN: number;
+  down: number;
+  zone: 'hand' | 'up' | 'down' | 'out';
+  /** null when the viewer may not see this hand */
+  hand: RankCounts | null;
+  /** cards in this hand that everyone watched being picked up */
+  known: RankCounts;
+  /** face-up choices are secret until every player has chosen */
+  upHidden: boolean;
+  up: RankCounts;
+}
+
+export type Move =
+  | { i: number; kind: 'setup'; cards: RankCounts; label: string }
+  | { i: number; kind: 'play'; rank: number; n: number; up: number; label: string }
+  | { i: number; kind: 'pickup'; label: string }
+  | { i: number; kind: 'take'; rank: number; label: string }
+  | { i: number; kind: 'flip'; label: string };
+
+export interface GameView {
+  players: number;
+  /** the seat this view was made for; -1 = everything visible */
+  seat: number;
+  stage: Stage;
+  turn: number;
+  /** winning seat, or -1 (not over, or drawn after 400 actions) */
+  winner: number;
+  ply: number;
+  deck: number;
+  burned: number;
+  burnedCards: RankCounts;
+  pile: {
+    n: number;
+    top: number;
+    run: number;
+    eff: number;
+    need: 'any' | 'low' | 'min';
+    needText: string;
+    cards: RankCounts;
+  };
+  /** cards the viewer has not seen (deck, face-down cards, hidden hand cards) */
+  unseen: RankCounts;
+  seats: SeatView[];
+  /** legal moves, only when it is the viewer's turn (or everything is visible) */
+  moves: Move[] | null;
+}
+
+export interface GameEvent {
+  seat: number;
+  kind: 'setup' | 'play' | 'pickup' | 'take' | 'flip';
+  rank: number;
+  count: number;
+  /** cards taken into the hand */
+  took: number;
+  flipPlayed: boolean;
+  burn: boolean;
+  over: boolean;
+  winner: number;
+  label: string;
+}
+
+export interface MoveEval {
+  i: number;
+  /** estimated win chance in percent */
+  win: number;
+  /** points of win chance worse than the best move (paired difference) */
+  loss: number;
+  /** standard error of `loss` */
+  se: number;
+  /** index into GRADES if this move were chosen */
+  grade: number;
+}
+
+export interface Evaluation {
+  samples: number;
+  best: number;
+  moves: MoveEval[];
+}
+
+export const GRADES = ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'] as const;
+
+export const POLICIES = [
+  { id: 'search', code: 1, name: 'Solver + search', blurb: 'strongest: looks ahead on every move' },
+  { id: 'table', code: 0, name: 'Solver', blurb: 'the trained strategy table' },
+  { id: 'casual', code: 2, name: 'Casual', blurb: 'a sensible everyday player' },
+  { id: 'lowest', code: 3, name: 'Lowest card', blurb: 'always plays its lowest card' },
+  { id: 'random', code: 4, name: 'Random', blurb: 'any legal move' },
+] as const;
+
+export type PolicyId = (typeof POLICIES)[number]['id'];
+
+export function policyCode(id: PolicyId): number {
+  return POLICIES.find((p) => p.id === id)!.code;
+}
+export function policyName(id: PolicyId): string {
+  return POLICIES.find((p) => p.id === id)!.name;
+}
