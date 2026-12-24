@@ -1,0 +1,615 @@
+# Neural solver: technical spec for stages 0 and 1a (laptop only)
+
+Status: spec, nothing built. Written 2026-12-23. It implements stages 0 and 1a of
+[neural-solver-design.md](neural-solver-design.md) and replaces that note wherever the
+two disagree (section 1 lists the differences).
+
+Two goals, in this order:
+
+1. **Mini-game check.** The same code, trained on `Rules::tiny()`, must reach exact
+   exploitability below 0.02 game points (coarse table 0.083, casual heuristic 0.107,
+   from `logs/exact.txt`).
+2. **Head to head.** A two-player network must beat the current table
+   (`strategy/blueprint-2p.bin`, played with `purify 0.1`) over 40,000 games, after a
+   few hours of training on an 8 GB M1 with 6 threads.
+
+Nothing here proves optimal play in the 52-card game. The only proof is the mini-game
+number.
+
+## 1. The approach in brief, and how it differs from the design note
+
+Deep Monte Carlo self-play (the "DouZero" recipe of the design note) plus an averaged
+policy:
+
+- A **value network (Q)** scores a position together with one legal move and predicts
+  the final result for the player to move. Self-play picks the best-scoring move, with a
+  random move now and then, and Q is trained towards the results of those games.
+- A second, identical-shaped **policy network (PI)** is trained to imitate the
+  best-scoring moves chosen throughout training. It is a running average of the
+  self-play policies. It does not affect self-play.
+- Both are checked. PI is the pre-declared object for the mini-game check; Q played
+  greedily is expected to be the stronger head-to-head player. Both are always reported.
+
+Differences from the design note:
+
+| Design note | This spec | Reason |
+| --- | --- | --- |
+| Learner in Python (PyTorch) | Learner in Rust, same process as self-play, no dependencies | The machine has Python 3.15 without torch or numpy; a plain feed-forward net needs about 300 lines of backprop and Adam; no files pass between actors and learner |
+| One 4x512 network, position and move concatenated | Position trunk run once per decision, small head per move; about 235,000 weights for two players | Measured kernel speed (section 9): the 4x512 form trains at about 6,000 samples/s on this machine, the factored 256-wide form at about 167,000 |
+| One network | Two networks of the same shape (Q and PI) | Greedy play on Q alone wandered between 0.006 and 0.041 on the mini-game in a tabular stand-in; the average stayed below 0.013 from 4M games (section 9) |
+| No hand-made input | Self-play starts from games of the casual heuristic (full game only, `--prior heuristic`) | Random play does not finish: 68.7% of random two-player games hit the 400-action cap, at 368 actions per game (section 9) |
+| "About 300 games per second per core" with 4x512 | Planning figure 300-600 two-player games/s on 6 threads with the smaller network; to be measured by `nn-bench` | The note's figure is too high by a large factor for 4x512. Stage 1b costs must be redone from `nn-bench` before any AWS spend (out of scope here) |
+
+## 2. Files
+
+| File | Contents |
+| --- | --- |
+| `src/obs.rs` | `Obs` (the only code that reads `State`), feature encoders, `Obs::legal`, `ObsAbs` |
+| `src/nn.rs` | `Net`, forward pass, weight file read/write, `NnPolicy` |
+| `src/nntrain.rs` | backprop, Adam, buffers, the training loop, benchmark helpers |
+| `src/lib.rs`, `src/main.rs` | three `pub mod` lines; the commands of section 7 |
+| `tests/nn.rs` | the tests of section 8 |
+| `.gitignore` | add `runs/` (checkpoints) |
+| `logs/nn-*.txt` | output of every run quoted in a write-up |
+
+Not touched: `web/`, `wasm/`, `infra/`, `.github/`, `strategy/blueprint-*.bin`,
+`Cargo.toml` (no dependencies are added). The wasm crate depends on this crate, so
+`obs.rs` and `nn.rs` must compile for `wasm32-unknown-unknown`: no `std::time`, no
+threads and no file access on the forward path (`Net::from_bytes` is the hook for the
+browser later).
+
+## 3. What the network sees
+
+### 3.1 Visibility, field by field (checked against `engine::State`)
+
+| Field | Visible to player `me`? | Use |
+| --- | --- | --- |
+| `hand[me]`, `up[me]`, `known[me]`, `down_n[me]` | yes | encoded |
+| `hand[q]`, q != me | no. Only `hand_n[q]` and `known[q]` are public | never read |
+| `known[q]`, `hand_n[q]`, `down_n[q]` | yes | encoded in PLAY |
+| `up[q]` | yes in PLAY. **No in SETUP**: earlier seats' choices are already stored in `State.up` but are revealed only by `begin_play` | zero in SETUP |
+| `pool` | no (deck plus every face-down card, own included) | never read |
+| `pile`, `pile_n`, `top`, `run`, `eff`, `burned`, `deck_n`, `ply`, `stage` | yes | encoded |
+| `turn` | yes | only to order opponents |
+| `obs`, `winner` | not features | never read |
+
+The card count is derived from visible fields only, never from `pool`:
+`unseen[r] = deck[r] - hand[me][r] - up[me][r] - sum_q up[q][r] - pile[r] - burned[r] - sum_q known[q][r]`
+(q over opponents). In SETUP this is `deck - hand[me]`.
+
+The features describe the current position, not the order of past moves. In the
+mini-game this loses nothing measurable (section 9). In the full game it is untested.
+
+### 3.2 `Obs`: the leak barrier and the replay record
+
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Obs {                       // 104 bytes; card vectors in engine::pack format
+    pub hand: u64, pub up: u64, pub known: u64,                // own
+    pub opp_up: [u64; MAXP - 1], pub opp_known: [u64; MAXP - 1], // slot j-1 = seat (me + j) % n
+    pub pile: u64, pub burned: u64,
+    pub plies_left: u16,                                       // ru.max_plies - s.ply
+    pub opp_hand_n: [u8; MAXP - 1], pub opp_down_n: [u8; MAXP - 1],
+    pub n_players: u8, pub setup: bool, pub down_n: u8,
+    pub top: i8, pub eff: i8, pub run: u8, pub deck_n: u8,
+    pub start_rel: i8,   // SETUP with !ru.random_start: (0 - me) mod n; otherwise -1
+}
+impl Obs {
+    pub fn from_state(ru: &Rules, s: &State, me: usize) -> Obs;   // the ONLY reader of State
+    pub fn legal(&self, ru: &Rules, out: &mut Moves);             // same list and order as State::legal
+}
+pub const FEAT_VERSION: u16 = 1;
+pub const ACT_DIM: usize = 106;
+pub fn state_dim(n_players: usize) -> usize;                      // 478 / 600 / 722
+pub struct Sparse { pub n: usize, pub idx: [u16; 256], pub val: [f32; 256] }
+pub fn encode_state(ru: &Rules, o: &Obs, out: &mut Sparse);       // indices strictly increasing
+pub fn encode_action(ru: &Rules, o: &Obs, a: Action, out: &mut Sparse);
+pub struct ObsAbs;   // impl Abstraction: key = hash of Obs, candidates = every legal move
+```
+
+In SETUP every opponent field, `pile`, `burned` and `run` are zero and `top = eff = -1`,
+whatever `State` holds. The encoders take `&Obs`, never `&State`. Buffers store `Obs`
+(104 bytes), not feature vectors, and re-encode when training.
+
+### 3.3 State features (layout version 1)
+
+`T4(c)`: 52 values, index `4*r + k` is 1 when `c[r] > k` (asserts `ru.deck[r] <= 4`).
+`SIZE7(x)`: `x>=1, x>=2, x>=3, x>=4, x>=6, x>=10, min(x,20)/20`. Everything is in
+[0, 1]; only non-zero entries are emitted (roughly 70-110 per position, at most 201).
+
+Own block, offset 0, width 169:
+
+| Offset | Width | Content |
+| --- | --- | --- |
+| 0 | 52 | T4(own hand) |
+| 52 | 52 | T4(own face-up) |
+| 104 | 52 | T4(own hand cards the others have seen, `known[me]`) |
+| 156 | 3 | own face-down count >= 1, 2, 3 |
+| 159 | 7 | SIZE7(own hand size) |
+| 166 | 3 | own zone one-hot: hand, face-up, face-down (hand in SETUP) |
+
+Opponent block j = 1..n-1 in turn order, offset `169 + 122*(j-1)`, width 122, all zero
+in SETUP:
+
+| Offset | Width | Content |
+| --- | --- | --- |
+| +0 | 52 | T4(their face-up) |
+| +52 | 52 | T4(hand cards they were seen to take and still hold, `known[q]`) |
+| +104 | 7 | SIZE7(their hand size) |
+| +111 | 5 | hand cards I cannot identify, `h = hand_n - sum(known)`: `h>=1, 2, 3, 4`, `min(h,12)/12` |
+| +116 | 3 | their face-down count >= 1, 2, 3 |
+| +119 | 3 | their zone one-hot |
+
+Shared block, offset `B = 169 + 122*(n-1)`, width 187:
+
+| Offset | Width | Content |
+| --- | --- | --- |
+| B+0 | 52 | T4(unseen): the card count |
+| B+52 | 1 | total unseen / deck total |
+| B+53 | 52 | T4(pile) |
+| B+105 | 7 | SIZE7(pile size) |
+| B+112 | 14 | one-hot `eff` (rank to beat): none, then 13 ranks |
+| B+126 | 14 | one-hot `top` (literal top card; differs from `eff` under a 3) |
+| B+140 | 3 | `run` >= 1, 2, 3 |
+| B+143 | 13 | per rank: playable now (the `can_play` rule applied to `eff`) |
+| B+156 | 8 | deck: `deck_n >= 1, 2, 3, 4, 7, 13, 26`, and `deck_n` / initial deck size |
+| B+164 | 1 | SETUP flag |
+| B+165 | 1 | `plies_left / max_plies` |
+| B+166 | 17 | one-hot of `min(plies_left, 16)` (the mini-game's 16-action draw rule) |
+| B+183 | 4 | one-hot `start_rel`; all zero unless SETUP with a fixed starter |
+
+Totals: **478** (2 players), **600** (3), **722** (4). One network per player count.
+`Rules::tiny()` uses the 2-player layout unchanged. Burned cards have no block: they
+equal the deck minus everything listed.
+
+### 3.4 Move features (106 values)
+
+Every legal move from `State::legal` is scored, including every distinct `SetUp`
+multiset (up to 20). There is no candidate abstraction. Decisions with one legal move
+(always the case for `Flip`) skip the network and produce no training record.
+
+| Offset | Width | Content |
+| --- | --- | --- |
+| 0 | 4 | kind one-hot: SetUp, Play, Pickup, PickupTake |
+| 4 | 13 | rank (Play: rank played; PickupTake: face-up rank taken) |
+| 17 | 4 | cards played `n + up` >= 1, 2, 3, 4 |
+| 21 | 3 | of which from the face-up row, `up` >= 1, 2, 3 |
+| 24 | 1 | played from the face-up row only (`n == 0`) |
+| 25 | 1 | burns the pile: a 10 with `burn10`, or `four_burn` and (`run` if `top == rank` else 0) `+ n + up >= 4` |
+| 26 | 1 | empties my hand (`n > 0` and `n == hand size`) |
+| 27 | 1 | copies of this rank stay in my hand |
+| 28 | 39 | SetUp: cards put face-up, per rank `count >= 1, 2, 3` |
+| 67 | 39 | SetUp: cards kept in hand, per rank `count >= 1, 2, 3` |
+
+Distinct legal moves always get distinct encodings (tested).
+
+## 4. Network, forward pass, weight file
+
+### 4.1 Shape
+
+```
+h1 = relu(b1 + sum over active state inputs i of v_i * W1[i])     W1: [S][t1]
+h2 = relu(b2 + h1 * W2)                                            W2: [t1][t2]
+zs = bz + h2 * Wz                    (once per decision)           Wz: [t2][h]
+for each legal move a:
+    f   = relu(zs + sum over active move inputs k of v_k * Wa[k])  Wa: [106][h]
+    out = bo + f . wo                                              wo: [h]
+```
+
+- Q network: `out` is the predicted final result for the player to move, in
+  `State::utility` units (+1 win, 0 draw, -1/(n-1) loss). Linear output.
+- PI network: `out` is a logit; probabilities are the softmax over the legal moves.
+
+| Use | Trunk, head | Weights (2 players) | f16 file |
+| --- | --- | --- | --- |
+| full game (default) | 256, 256; 128 | 235,009 (3p 266,241; 4p 297,473) | 0.47 MB (4p 0.60 MB) |
+| mini-game | 128, 128; 64 | 92,929 | 0.19 MB |
+
+Kernel rules (the measured speeds depend on them):
+
+- Weights are stored input-major (`W[i]` is the row of outgoing weights of input i).
+  Forward is `out += a_i * W[i]`, skipping `a_i == 0`. This vectorises without
+  reordering float additions and skips about half the rows after a ReLU. The sparse
+  first layer is roughly 70-110 row additions.
+- Backward for row i: `gW[i] += a_i * delta` and `d_i = dot(W[i], delta)`, only where
+  `a_i > 0`; dot products use 8 explicit accumulators.
+- No heap allocation per call, no `unsafe`. Scratch space is on the stack or in a
+  per-thread workspace, so `NnPolicy` is `Sync`.
+- Version 1 implements exactly one head layer; the file format allows more.
+
+### 4.2 API
+
+```rust
+pub const KIND_Q: u8 = 0;
+pub const KIND_PI: u8 = 1;
+pub struct Net { pub kind: u8, pub n_players: u8, pub rules_hash: u32, pub state_dim: usize,
+                 pub trunk: Vec<usize>, pub head: Vec<usize>, pub games: u64, /* tensors */ }
+impl Net {
+    pub fn new(kind: u8, ru: &Rules, trunk: &[usize], head: &[usize], seed: u64) -> Net;
+    pub fn from_bytes(b: &[u8]) -> Result<Net, String>;     // never panics on bad input
+    pub fn to_bytes(&self, dtype: u8) -> Vec<u8>;           // 0 = f32, 1 = f16
+    pub fn load(path: &str) -> Result<Net, String>;
+    pub fn save(&self, path: &str, dtype: u8) -> std::io::Result<()>;
+    pub fn matches(&self, ru: &Rules) -> bool;              // rules hash and player count
+    pub fn scores(&self, ru: &Rules, o: &Obs, m: &Moves, out: &mut [f32; 72]);
+}
+pub fn rules_hash(ru: &Rules) -> u32;   // FNV-1a over every Rules field except track_obs
+
+pub struct NnPolicy<'a> { pub net: &'a Net, pub purify: f32, pub label: String }
+impl<'a> NnPolicy<'a> {
+    /// Fills `m` with State::legal and `p` with probabilities (same shape as TablePolicy::strategy).
+    /// Q net: 1 on the best-scoring move (lowest index on ties). PI net: softmax, then
+    /// probabilities below min(purify, max) set to zero and the rest renormalised.
+    pub fn strategy(&self, ru: &Rules, s: &State, m: &mut Moves, p: &mut [f32; 72]);
+}
+impl<'a> Policy for NnPolicy<'a> { /* forced move: no network call */ }
+```
+
+`NnPolicy` plugs into `eval::play_match`, `search::SearchPolicy { base: &nn, .. }` and
+`exact::exploitability` with no change to those modules.
+
+### 4.3 Weight file `PALNN1` (little-endian)
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | magic `PALNN1\0\0` |
+| 8 | 2 | format version = 1 |
+| 10 | 2 | feature layout version = 1 (bump on any change to section 3) |
+| 12 | 1 | kind: 0 = Q, 1 = PI |
+| 13 | 1 | n_players |
+| 14 | 1 | dtype: 0 = f32, 1 = IEEE half (f16); 2 reserved for 8-bit |
+| 15 | 1 | number of trunk layers T |
+| 16 | 1 | number of head layers H (1 in version 1) |
+| 17 | 3 | reserved, zero |
+| 20 | 4 | rules hash |
+| 24 | 2 | state_dim |
+| 26 | 2 | act_dim |
+| 28 | 8 | games trained |
+| 36 | 2*(T+H) | widths: trunk, then head |
+| ... | | tensors in order: W1, b1, ..., WT, bT, Wz, bz, Wa, wo, bo; each matrix row-major `[in][out]` |
+| end | 8 | FNV-1a (64-bit) of all preceding bytes |
+
+The loader checks magic, versions, dimensions against the layout for `n_players`,
+exact length and checksum and returns `Err` on any mismatch. f16 files are expanded to
+f32 at load (hand-written bit conversion; no `f16` type is used). Training checkpoints are f32 plus a side file `NAME.opt` (Adam moments,
+step count, games played, RNG state, the settings of the run). Buffers are not
+checkpointed: after `--resume` they refill, so the average behind PI restarts from the
+PI weights (stated in the log).
+
+Files: checkpoints in `runs/` (git-ignored); finished networks
+`strategy/nn-tiny-q.pnn`, `strategy/nn-tiny-pi.pnn`, `strategy/nn-2p-q.pnn`,
+`strategy/nn-2p-pi.pnn` (f16).
+
+## 5. Training loop (`src/nntrain.rs`)
+
+Synchronous rounds on T threads (`std::thread::scope`), default and maximum T = 6.
+
+1. **Play.** Threads take game numbers from an atomic counter until `round_games` are
+   played, reading the frozen Q network. The RNG of a game is seeded from
+   (seed, round, game number), so the games do not depend on which thread played them.
+   At each decision with more than one legal move: score all moves; `g` = best-scoring
+   move; with probability epsilon play a uniformly random legal move, otherwise `g`.
+   Record `(Obs, taken index, g index, seat)`. At the end of the game every record gets
+   `ret = s.utility(ru, seat)`. All seats are played by the same network and all seats'
+   decisions are recorded.
+2. **Store.** Records, in game order, go into
+   - the **Q ring** (overwrite oldest): `(Obs, taken, ret)`;
+   - the **PI reservoir**: `(Obs, g)`. While it is not full, append. Afterwards the
+     t-th record offered replaces a random slot with probability
+     `min(1, recency * capacity / t)`. `recency = 1` is a uniform average over the
+     whole run; the default `recency = 2` weights records in proportion to how late
+     they arrived (the same linear weighting the table trainer uses).
+3. **Learn.** `ceil(reuse * new_records / batch)` Q steps, and `pi_ratio` times as many
+   PI steps. One step: the main thread draws batch indices uniformly from the buffer;
+   threads claim chunks of 32 from an atomic counter, re-encode, run forward and
+   backward into a per-thread gradient buffer; the main thread sums the buffers,
+   divides by the batch size, clips the global norm and applies Adam.
+   - Q loss: squared error between `out(taken)` and `ret`. Plain Monte Carlo targets,
+     no bootstrapping, no target network.
+   - PI loss: cross-entropy of the softmax over all legal moves against `g`.
+4. **Report.** Every `--eval-every` games: one log line (games, games/s, Q loss, PI
+   loss, epsilon, learning rate, mean actions per game, share of drawn games, buffer
+   fill) plus a strength reading. Mini-game: exact exploitability of PI (purify 0.1),
+   PI raw and greedy Q. Full game: greedy Q against the casual heuristic and against
+   the table, 4,000 games each, with Wilson intervals. Every `--ckpt-secs`: checkpoint.
+5. **Finish.** `--final-pi-steps` extra PI steps on the reservoir, then save both
+   networks.
+
+**Warm start (full game only, `--prior heuristic`).** For the first `--warm-games`
+games every seat plays the casual heuristic with 25% uniformly random moves. Q learns
+from these games as usual (they are valid Monte Carlo targets for that behaviour);
+nothing is offered to the PI reservoir. Then self-play switches to the Q network. The
+mini-game always runs with `--prior none`, so its check involves no hand-made play.
+
+**Machine rules.** At most 6 threads. Long runs go in the background at `nice -n 10`,
+one heavy job at a time. `--hours` stops on wall-clock time and writes a checkpoint.
+
+### 5.1 Defaults
+
+| | Full game, 2 players | Mini-game |
+| --- | --- | --- |
+| trunk; head | 256, 256; 128 | 128, 128; 64 |
+| init | uniform +/- sqrt(6 / fan-in), with fan-in 64 for W1 and 8 for Wa; `wo` scaled by 0.1; biases 0 | same |
+| Adam | beta 0.9 / 0.999, eps 1e-8 | same |
+| learning rate | 1e-3, linear decay to 1e-4 over the run | same |
+| batch | 1,024 | 512 |
+| gradient clip (global norm) | 5 | 5 |
+| round | 256 games | 2,000 games |
+| Q ring | 1,000,000 records | 200,000 |
+| `reuse` | 1 | 2 |
+| PI reservoir; `recency` | 2,000,000 records; 2 | 500,000; 2 |
+| `pi_ratio` | 0.25 | 1 |
+| final PI steps | 3,000 | 3,000 |
+| epsilon, play decisions | 0.05, linear decay to 0.01 over the run | 0.05, constant |
+| epsilon, set-up decision | 0.15, linear decay to 0.05 | 0.05, constant |
+| prior; warm-up | heuristic; 200,000 games | none |
+| run length | `--hours 4` | 8,000,000 games, then 16,000,000 if PI is still falling |
+
+These are starting values. The mini-game column mirrors the tabular stand-in of
+section 9 (epsilon 0.05); the rest is untuned.
+
+### 5.2 Memory
+
+Q ring 1M records and PI reservoir 2M records at 112 bytes each are about 0.34 GB. Two networks
+with Adam moments and six per-thread gradient buffers are under 20 MB. Expected
+resident size is under 0.5 GB (limit 3 GB). `nn-bench` prints the peak.
+
+### 5.3 Expected speed (estimates until `nn-bench` runs)
+
+- Kernel, measured on this machine with random weights and synthetic inputs (section
+  9): 256-wide network about 353,000 decisions/s and 167,000 training samples/s on 6
+  threads; 128-wide about 817,000 and 437,000.
+- A two-player game has 62 (casual heuristic self-play) to 109 (table self-play)
+  decisions with a real choice, about 5-6 legal moves each (measured, section 9).
+- Per game at 6 threads: play 0.17-0.31 ms, Q learning 0.36-0.66 ms, PI learning about
+  0.12-0.21 ms. That bounds throughput at roughly 850-1,500 games/s. After encoding,
+  Adam, thread start-up per step, two efficiency cores and a shared machine, the
+  planning figure is **300-600 games/s, so 4-9 million games in 4 hours**. Not measured.
+- Mini-game: about 5.5 real decisions per game. Planning figure 5,000-10,000 games/s, so 8M games
+  in 15-30 minutes. Not measured. With batch 512 a step is about 1 ms of work, so
+  starting threads per step may cost over 10%; if `nn-bench` shows that, use a
+  persistent worker pool (`std::sync::Barrier`).
+- Exact check: at most about 523,000 network decisions per seat; estimated 10-20 s.
+
+## 6. Mini-game path and gates
+
+`palace nn-train --rules tiny` runs the identical code on `Rules::tiny()`: same `Obs`,
+same encoders (2-player layout), same loop, only the defaults column differs.
+`track_obs` stays on for `exact.rs` and is ignored by the encoder.
+
+Exact check, with the existing API unchanged:
+
+```rust
+let pol = NnPolicy { net: &pi, purify: 0.1, label: String::new() };
+let (e, b0, b1) = exploitability(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| pol.strategy(&ru, s, m, p));
+```
+
+The best responder in `exact.rs` remembers everything and may use every legal move, so
+the number is a true exploitability of the network's policy, provided the encoder does
+not leak. A leak would not make the check fail; it would silently report a wrong
+number. Tests 1-3 are what make the check valid and must stay in the suite.
+
+**Pre-declared headline:** PI with `purify 0.1` (the same clean-up the table player
+uses), stored as f16. Always printed beside it: PI raw, PI f32, greedy Q. Reporting the
+best of several would be selection, so the headline is fixed here.
+
+Stage 0 gates, in order:
+
+1. Tests of section 8 pass.
+2. `palace nn-feat` reproduces the reference numbers of section 9 from committed code
+   (feature floor below 0.005; tabular average policy below 0.02 at 4M games).
+3. `palace nn-bench` numbers recorded in `logs/nn-bench.txt`. If the full-game
+   end-to-end figure is below 150 games/s, shrink the trunk to 192, 192 and re-measure
+   before any long run.
+4. Mini-game run, logged to `logs/nn-exact.txt`.
+   - Headline below 0.02: go to stage 1a.
+   - Between 0.02 and 0.083: go to stage 1a, record the miss, then try the fallbacks.
+   - Above 0.083 (worse than the coarse table): stop and report.
+
+Fallbacks if the headline misses, in this order, each a separate logged run:
+(a) 16M games and a final learning rate of 3e-5; (b) `--avg-opp 0.5`: in each game one
+seat plays Q as above and each other seat plays PI with this probability; only Q seats
+produce records (fictitious self-play; built only if needed); (c) the regret-based
+design of section 10, as new work needing its own go-ahead.
+
+Stage 1a: one run, `palace nn-train --rules house --players 2 --hours 4`, in the
+background. Then `nn-eval` with 40,000 games. Success for this stage: greedy Q or PI
+wins more than 50% against the table with the whole 95% interval above 50%. Also
+reported against the design note's targets (above 60% against the table, above 70%
+against the casual heuristic), as met or not. Two candidates are compared, which is
+mild selection; both rows are printed. If neither beats the table, the result is "keep
+the table" and the learning curve is published as it is.
+
+## 7. Commands (`src/main.rs`)
+
+| Command | Purpose |
+| --- | --- |
+| `palace nn-feat [--games 4000000] [--threads 4]` | Mini-game reference numbers from committed code: CFR+ and its argmax-purified strategy; feature floor (`ObsAbs` through the existing `train` and `train_q`); tabular stand-in of this method on `ObsAbs` keys (greedy Q and averaged policy). Also runs the exhaustive information-set check. |
+| `palace nn-bench [--rules house\|tiny] [--players N] [--trunk 256,256] [--head 128] [--threads 6] [--secs 20]` | Decisions/s, training samples/s (Q and PI), end-to-end games/s including learning, cost of thread start-up per step, peak memory; for 1 and T threads. Run before any long job. |
+| `palace nn-train --rules house\|tiny [--players N] [--games G] [--hours H] [--threads 6] [--out runs/NAME] [--resume runs/NAME] [--seed 1] [--trunk ..] [--head ..] [--batch ..] [--round-games ..] [--ring ..] [--reuse ..] [--lr ..] [--lr-end ..] [--eps ..] [--eps-end ..] [--eps-setup ..] [--eps-setup-end ..] [--prior heuristic\|none] [--warm-games ..] [--pi-cap ..] [--pi-ratio ..] [--pi-recency ..] [--final-pi-steps ..] [--eval-every G] [--ckpt-secs 600]` | The loop of section 5. Stops at `--games` or `--hours`, whichever comes first. |
+| `palace nn-exact --pi FILE [--q FILE]` | Exact mini-game exploitability: PI purify 0.1 (headline), PI raw, greedy Q; same line format as `palace exact`. |
+| `palace nn-eval --players N --q FILE [--pi FILE] [--games 40000] [--threads 6] [--search S]` | Win rates with Wilson intervals against random, lowest-card, casual heuristic and the table (read only). With `--search S`: look-ahead on the network against look-ahead on the table. |
+| `palace nn-export --in runs/NAME-q.pnn --out strategy/FILE.pnn [--dtype f16]` | Checkpoint to shipped file; prints size and, on 2,000 positions, the largest output difference and best-move agreement against f32. |
+
+Existing commands keep their behaviour. The look-ahead match is optional in stage 1a:
+at an estimated 0.2-0.5 s per move a 1,500-game match takes 1-4 hours on 6 threads.
+
+## 8. Tests (`tests/nn.rs` and unit tests; whole suite under about a minute in release)
+
+1. **No leak, PLAY.** Random games with 2, 3 and 4 players and the mini-game; at every
+   decision `Obs::from_state(s, me) == Obs::from_state(&s.determinize(ru, me, rng), me)`
+   for 8 resamples.
+2. **No leak, SETUP.** For each seat in SETUP: re-deal every other seat from the cards
+   `me` has not seen and let earlier seats choose different face-up cards (as
+   `search.rs` does); `Obs` must not change.
+3. **Information-set check, whole mini-game.** Walk the tree with `exact::deals` and
+   `exact::outcomes`; all states sharing `obs[turn]` must give identical `Obs`. Also
+   count (without asserting) how many distinct observation histories share one `Obs`.
+4. **Card count.** In PLAY `unseen[r] == pool[r] + sum over opponents of (hand - known)`;
+   in SETUP `unseen == deck - own hand`. The true state is read by the test only.
+5. **Legal moves.** `Obs::legal` equals `State::legal` in content and order over random
+   games (all player counts, mini-game); move encodings are pairwise distinct.
+6. **Encoder shape.** `state_dim` is 478 / 600 / 722 and `ACT_DIM` is 106; indices in
+   range and strictly increasing; values in [0, 1]; at most 256 non-zeros.
+7. **Sensitivity and symmetry.** Hand-built positions (as in `tests/engine.rs`):
+   changing own hand, an opponent's face-up card, a pick-up, or `eff` under a 3 changes
+   the expected inputs; a 2-player position with the seats swapped encodes identically
+   for the mover.
+8. **Forward pass.** A hand-computed tiny network; sparse path equals a naive dense
+   path within 1e-5; softmax over legal moves sums to 1.
+9. **Gradient check.** Small net (trunk 8, 8; head 6): backprop against central finite
+   differences for the Q loss and the PI loss.
+10. **Adam and fitting.** One step on a known quadratic matches the hand value; the net
+    fits 64 fixed random samples to squared error below 1e-3.
+11. **Threads.** Batch gradient with 1 and with 6 threads agrees to 1e-5 relative.
+12. **Weight file.** f32 round trip is bit-exact; f16 export agrees on the best move on
+    at least 99% of 1,000 positions; wrong magic, version, player count, rules hash,
+    truncation and bad checksum each return `Err`; one stored golden output for a
+    fixed-seed network on a fixed position (guards layout drift).
+13. **Reservoir.** Uniform retention for `recency = 1` over a long stream; later items
+    favoured for `recency = 2`; capacity respected.
+14. **Policy legality.** `NnPolicy` (Q and PI) with random weights: 1,000 games each for
+    2, 3, 4 players and the mini-game; every move is legal, `State::check` passes, no
+    network call on a forced move.
+15. **Determinism.** Mini-game training, 1 thread, 20,000 games, same seed twice:
+    identical weight files. (Not promised with more threads: gradient sums reorder.)
+16. **`ObsAbs`.** The candidate list is a function of the key over 10,000 mini-game states.
+17. **Learning smoke test.** Mini-game, fixed seed, about 150,000 games: PI
+    exploitability below 0.25 (uniform random is 0.54). Loose on purpose; the real
+    figure comes from `nn-exact`.
+
+`cargo test --release` must pass before each commit; existing tests are untouched.
+
+Build order, one commit each: (1) `obs.rs`, tests 1-7 and 16, `nn-feat`; (2) `nn.rs`,
+tests 8, 12, 14; (3) `nntrain.rs`, tests 9-11, 13, 15, 17, `nn-bench`; (4) mini-game
+run and `logs/nn-exact.txt`; (5) stage 1a run, `nn-eval`, logs and a short write-up.
+
+## 9. Evidence behind the choices
+
+Measured on 2026-12-23 on the target machine with a throwaway harness that linked this
+crate from outside the repository. The harness is not committed, so treat these as the
+judge's working numbers until `palace nn-feat` and `palace nn-bench` reproduce them
+(gate 2). "Tabular" means a hash table keyed by the fields of `Obs` in place of a
+network, so the numbers show what the method does without approximation error.
+
+Mini-game, exact exploitability in game points:
+
+| What | Result |
+| --- | --- |
+| CFR+ 200 iterations, average strategy | 0.0005 |
+| The same strategy with every information set reduced to its single most likely move | 0.0000 |
+| Feature floor: existing probe trainer on `Obs` keys, 1M / 4M games | 0.0005 / 0.0001 |
+| Existing value-table trainer (regret matching) on `Obs` keys, 1M / 4M / 16M games | 0.0133 / 0.0049 / 0.0026 |
+| Tabular Deep Monte Carlo, greedy policy: 6 settings x 5 checkpoints from 250k to 8M games | 0.0057 to 0.0414, not monotone; 21 of 30 below 0.02 |
+| The same Q tables played with a softmax (temperature 0.02 to 0.1) | 0.007 to 0.087, usually worse than greedy |
+| Average of the greedy choices in that self-play, linear weighting, 3 seeds, at 1M / 4M / 16M games | 0.013-0.022 / 0.008-0.010 / 0.007-0.008 |
+| Same, uniform weighting | 0.016-0.029 / 0.010-0.013 / 0.008 |
+| Same, when the opponent plays the average policy 50% to 100% of the time (24 runs), at 4M / 16M games | 0.004-0.020 / 0.001-0.010 |
+
+What this says:
+
+- A deterministic policy can pass the check; the mini-game does not need mixing.
+- The inputs of section 3 are enough for the mini-game; no move history is needed there.
+  Dropping burned cards, plies left or `known` from the key made no measurable
+  difference either, so the mini-game cannot tell us which inputs matter in the full game.
+- Greedy Deep Monte Carlo alone hovers around the target and does not settle. The
+  average of its choices falls steadily and is under the target by 4M games in all six
+  plain self-play runs. Hence the PI network, and hence PI as the headline.
+- Letting the opponent play the average policy (fictitious self-play) was not
+  consistently better, so the default keeps plain self-play and PI stays a by-product.
+
+Other measurements:
+
+| What | Result |
+| --- | --- |
+| Random self-play, 2 players, 20,000 games | 368 actions per game, 68.7% drawn at the 400-action cap |
+| Casual heuristic self-play, 2 players | 73 actions, 62 real decisions per game, 4.8 legal moves per decision |
+| Table self-play, 2 players | 120 actions, 109 real decisions per game, 5.9 legal moves (maximum seen 40) |
+| Set-up choices per seat, 2 players | 15.3 on average |
+| Mini-game, casual heuristic self-play | 7.8 actions, 5.4 real decisions per game |
+| Kernel benchmark, 256, 256; 128 network, 1 / 6 threads | 75,000 / 353,000 decisions/s (5 moves each); 39,000 / 167,000 training samples/s |
+| Kernel benchmark, 128, 128; 64 network, 6 threads | 817,000 decisions/s; 437,000 training samples/s |
+| Kernel benchmark, four 512-wide trunk layers, 6 threads | 29,000 decisions/s; 6,300 training samples/s |
+
+The kernel benchmark uses random weights and synthetic inputs and has no Adam step,
+encoding or game engine in it. End-to-end games/s has not been measured.
+
+## 10. Why this approach, and what was rejected
+
+Three proposals were compared against the code and the measurements above.
+
+**Chosen base: the factored Q network with a Rust learner in one process.** It is the
+only proposal with a measured speed, the measurement was reproduced, and it keeps the
+crate free of dependencies. Scoring a move costs one small head instead of a full
+network pass, which is what makes a laptop run of several million games possible.
+
+**Grafted in:**
+
+- The average-policy output, promoted from "fallback" to a standard part, as a separate
+  network trained from a reservoir. In the tabular test it is the difference between
+  hovering around the target and passing it. As a separate network it cannot disturb Q.
+- The heuristic warm start for the full game, because random play does not finish games.
+- The feature-floor check (`ObsAbs`), the exhaustive information-set test and the
+  sensitivity and seat-symmetry tests.
+- The observation that the exact check is only valid if the encoder cannot leak, so the
+  leak tests are part of the gate, not optional.
+- A single pre-declared headline number instead of the best of a sweep.
+
+**Rejected:**
+
+- *Plain Deep Monte Carlo with one concatenated 3x256 network.* About five times the
+  work per decision (every move pays for the whole network), and on its own the greedy
+  policy did not settle below the target in the tabular test. Its softmax and
+  checkpoint-averaging mitigations: softmax was worse than greedy in the test, and
+  averaging checkpoints cannot be shipped as one small file.
+- *All-binary inputs stored as bit sets.* Not needed once buffers store `Obs`; a few
+  scaled counts are kept.
+- *Static per-thread work split for bit-identical multi-thread runs.* Two of the six
+  threads land on efficiency cores, and a static split waits for the slowest. Exact
+  repeatability is kept for 1 thread only.
+- *8-bit weights.* f16 is 0.47 MB for two players, inside the 1 MB budget, and needs no
+  accuracy study. 8-bit stays reserved in the format.
+- *The regret-based design (three networks: critic, average regret, average policy).*
+  Its tabular counterpart is the best learner here (0.0049 at 4M games against about
+  0.009 for the averaged greedy policy), and it is the only one aimed at an equilibrium
+  by construction. It was not chosen because it is roughly three times the code and
+  moving parts (three networks, two reservoirs, per-iteration critic refits, regrets
+  taken as differences of critic outputs), it gets through fewer games in the same
+  hours (its own estimate was 150-300 games/s), and the simpler method already passes
+  the tabular version of the check with a wide margin. It stays the documented next
+  step if PI misses the mini-game target for reasons that point at the method.
+- *Sample reuse of 2 in the full game, a 2M-sample ring.* Reduced to one use and 1M: the
+  learner, not the actors, is the bottleneck, and fresh noisy samples are worth more
+  than repeated ones. This is a judgement, not a measurement.
+- *A PyTorch learner.* No torch on the machine, a network install would be needed, and
+  at this network size it buys nothing.
+
+## 11. Risks and open points
+
+- **The network may not reproduce the tabular result.** Section 9 shows the method
+  passing with exact tables. A network adds approximation error and noise from
+  win/loss targets; the mini-game check is where that is found out.
+- **It may not beat the table.** 4-9 million games is small for this kind of training,
+  and about 235,000 weights may be too few. The stop rule is "keep the table".
+- **Speed is unmeasured end to end.** If `nn-bench` shows a third of the planning
+  figure, a 4-hour run is about 1.5-3 million games.
+- **PI in the full game averages over the whole run**, early weak play included
+  (linearly down-weighted). It may be clearly weaker than greedy Q head to head; that
+  is why both are evaluated.
+- **Greedy Q has no equilibrium guarantee** and may be exploitable in ways a match
+  against the table does not show. The average of self-play policies is not fictitious
+  play either; the evidence for it is the mini-game result, not a theorem.
+- **The warm start biases early training towards the casual heuristic's habits** (for
+  example never picking up by choice). Epsilon exploration is what has to undo that.
+- **No move history in the inputs.** Free in the mini-game; unknown in the full game.
+- **Set-up is one noisy decision per game with about 15 options**, and it is the biggest
+  single decision in the game. It may be learned slowly; compare the network's face-up
+  choices with the table of `FINDINGS.md` after the run.
+- **Hand-written backprop** is the likeliest place for a silent bug; tests 9-11 and the
+  mini-game check are the safeguards.
+- **Epsilon-greedy targets are values under a noisy policy**, which can flip close
+  decisions. Deviating once per game (as `train_q` can) would give cleaner targets at
+  the cost of data; not built.
+- **Three and four players** get encoder and legality tests only. No equilibrium notion
+  applies and no strength evidence for them comes from this work.
+- **Resume loses the buffers**, so a resumed run is not identical to an uninterrupted one.
