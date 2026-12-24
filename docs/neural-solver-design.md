@@ -85,15 +85,17 @@ Prices are eu-north-1 spot prices looked up on 2026-12-23; spot prices move.
 | 0 | Laptop | Encoder, forward pass, learner. Prove it on the mini-game against the exact check. | 3-4 days of work | $0 |
 | 1a | Laptop or the 8 vCPUs allowed today | Short 2-player run (about 20M games) to see the curve rise | overnight | under $2 |
 | 1b | AWS, one 64-vCPU spot machine (c7g.16xlarge, about $0.27/h) | Full runs: 2p, then 3p and 4p, about 300M games each | about 6-10 h each | about $3 per run |
-| 2 | Same machine | Look-ahead imitation loop, 2 players | 1-3 days | about $10-20 |
-| | | Storage for checkpoints and games (S3, deleted after) | | under $2 |
+| 2 | Laptop, or AWS only with what is left of the budget | Look-ahead imitation loop, 2 players | days on the laptop | $0 on the laptop |
+| | | Storage for checkpoints and games (S3, deleted after) | | under $1 |
 
-Estimated total for the whole exploration, with failed and repeated runs: **$30-60**.
-Proposed hard cap: **$100**.
+**Hard cap: $20 in total**, set by the owner on 2026-12-23. Planned spend is about $12:
+three full runs at about $3, one repeat, and storage. Stage 2 runs on the laptop unless
+money is left over. When $20 is reached the work stops, whatever state it is in.
 
 The speed figure behind this (about 300 games per second per core with the network in the
 loop) is an estimate and is the first thing stage 0 will measure. If it is 3 times slower
-the plan still fits inside the cap.
+each full run costs about $9, so only the 2-player run would be done on AWS and the 3-
+and 4-player networks would be trained on the laptop.
 
 ### Blockers found in the AWS account
 
@@ -107,7 +109,10 @@ the plan still fits inside the cap.
 
 ### Guard rails
 
-- An AWS budget with an email alert at $25 and $50, and the $100 cap as a second alert.
+- An AWS budget of $20 with email alerts at $10 and $15. A budget alert does not stop
+  spending by itself, so the limit is enforced by the run length below: every launch
+  states its maximum hours and therefore its maximum cost, and the running total is
+  tracked in this repo.
 - Spot instances only, with a maximum price, in one region.
 - The machine stops itself when the run ends or after a fixed number of hours, whichever
   comes first, and checkpoints to S3 every 15 minutes so an interruption loses little.
@@ -129,4 +134,4 @@ the plan still fits inside the cap.
 ## Decisions needed
 
 1. Go-ahead for stage 0 (laptop only, no cost).
-2. Before stage 1b: approval of the budget cap and the quota-increase request.
+2. Before stage 1b: the quota-increase request. The budget cap is settled at $20.
