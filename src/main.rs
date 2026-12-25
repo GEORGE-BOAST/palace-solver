@@ -6,6 +6,8 @@ use palace::train::*;
 use palace::eval::*;
 use palace::policy::*;
 use palace::search::*;
+use palace::nn::*;
+use palace::nntrain;
 use std::time::Instant;
 
 fn arg<T: std::str::FromStr>(args: &[String], name: &str, default: T) -> T {
@@ -27,7 +29,10 @@ fn main() {
         Some("ladder") => cmd_ladder(&args),
         Some("first") => cmd_first(&args),
         Some("counting") => cmd_counting(&args),
-        _ => eprintln!("usage: palace exact | train | eval | study | play   (see README)"),
+        Some("nn-train") => cmd_nn_train(&args),
+        Some("nn-bench") => cmd_nn_bench(&args),
+        Some("nn-exact") => cmd_nn_exact(&args),
+        _ => eprintln!("usage: palace exact | train | eval | study | play | nn-train | nn-bench | nn-exact   (see README)"),
     }
 }
 
@@ -128,6 +133,9 @@ fn cmd_eval(args: &[String]) {
     let threads: usize = arg(args, "--threads", 3);
     let search: usize = arg(args, "--search", 0);
     let path: String = arg(args, "--blueprint", blueprint_path(n));
+    if args.iter().any(|a| a == "--net") {
+        return cmd_eval_net(args);
+    }
     let ru = Rules::house(n);
     let table = Table::load(&path).expect("blueprint file (run `palace train` first)");
     let bp = TablePolicy { table: &table, abs: CoarseAbs, purify: arg(args, "--purify", 0.1), label: "solver".into() };
@@ -143,6 +151,101 @@ fn cmd_eval(args: &[String]) {
         let r = play_match(&ru, hero, &bp, games, threads, 12);
         println!("  vs {:<17} {}", bp.name(), r.line());
     }
+}
+
+/// `palace eval --net FILE`: a network as the hero.
+///   (no other option)   against random, lowest-card, the casual heuristic and the table
+///   --search S          the hero is the rollout search with the network as its base
+///                       policy; against the casual heuristic, the bare network and the table
+///   --opp-search S2     only one match: the hero against the rollout search on the table
+///   --rules tiny        the mini-game (baselines only; there is no table for it)
+/// A PI network samples from its output after `--purify` (default 0.1); a Q network
+/// plays its best-scoring move.
+fn cmd_eval_net(args: &[String]) {
+    let tiny = arg(args, "--rules", "house".to_string()) == "tiny";
+    let n: usize = if tiny { 2 } else { arg(args, "--players", 2) };
+    let games: u64 = arg(args, "--games", 20_000);
+    let threads: usize = arg(args, "--threads", 3).clamp(1, nntrain::MAX_THREADS);
+    let search: usize = arg(args, "--search", 0);
+    let opp_search: usize = arg(args, "--opp-search", 0);
+    let net_path: String = arg(args, "--net", String::new());
+    let ru = if tiny { Rules::tiny() } else { Rules::house(n) };
+    let net = match Net::load_for(&net_path, &ru) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    let kind = if net.kind == KIND_Q { "Q network, best-scoring move".to_string() } else { format!("PI network, purify {}", arg(args, "--purify", 0.1f32)) };
+    let nn = NnPolicy { net: &net, purify: arg(args, "--purify", 0.1), label: format!("network ({})", kind) };
+    let nn_search = SearchPolicy { base: &nn, samples: search };
+    let hero: &dyn Policy = if search > 0 { &nn_search } else { &nn };
+    println!("{} players{}, hero = {} [{}, {} weights, trained on {} games]. Chance level is {:.1}%.", n, if tiny { " (mini-game)" } else { "" }, hero.name(), net_path, net.n_weights(), net.games, 100.0 / n as f64);
+    let table = if tiny { None } else { Table::load(&arg(args, "--blueprint", blueprint_path(n))).ok() };
+    let bp = table.as_ref().map(|t| TablePolicy { table: t, abs: CoarseAbs, purify: 0.1, label: "solver table".into() });
+    if opp_search > 0 {
+        match &bp {
+            Some(bp) => {
+                let opp = SearchPolicy { base: bp, samples: opp_search };
+                let r = play_match(&ru, hero, &opp, games, threads, 14);
+                println!("  vs {:<34} {}", opp.name(), r.line());
+            }
+            None => eprintln!("--opp-search needs the table file (strategy/blueprint-{}p.bin)", n),
+        }
+        return;
+    }
+    let mut opps: Vec<&dyn Policy> = if search > 0 { vec![&HeuristicP, &nn] } else { vec![&RandomP, &LowestP, &HeuristicP] };
+    match &bp {
+        Some(bp) => opps.push(bp),
+        None if !tiny => println!("  (no table file found, so no match against the table)"),
+        None => {}
+    }
+    for (i, o) in opps.into_iter().enumerate() {
+        let r = play_match(&ru, hero, o, games, threads, 11 + i as u64);
+        println!("  vs {:<34} {}", o.name(), r.line());
+    }
+}
+
+fn fail<T>(r: Result<T, String>) -> T {
+    match r {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("error: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+/// `palace nn-train`: train a Q and a PI network by self-play (docs/neural-solver-spec.md).
+fn cmd_nn_train(args: &[String]) {
+    let cfg = fail(nntrain::Cfg::from_args(&args[2..]));
+    fail(nntrain::train(&cfg));
+    if let Some(mb) = nntrain::rss_mb() {
+        println!("resident memory at exit: {:.0} MB", mb);
+    }
+}
+
+/// `palace nn-bench`: speed of self-play, of the learner and of the whole loop.
+fn cmd_nn_bench(args: &[String]) {
+    let cfg = fail(nntrain::Cfg::from_args(&args[2..]));
+    fail(nntrain::bench(&cfg, arg(args, "--bench-secs", 5.0)));
+}
+
+/// `palace nn-exact --pi FILE --q FILE`: exact mini-game exploitability of two networks.
+fn cmd_nn_exact(args: &[String]) {
+    let ru = Rules::tiny();
+    let pi = fail(Net::load_for(&arg(args, "--pi", "strategy/nn/tiny-pi.pnn".to_string()), &ru));
+    let q = fail(Net::load_for(&arg(args, "--q", "strategy/nn/tiny-q.pnn".to_string()), &ru));
+    if pi.kind != KIND_PI || q.kind != KIND_Q {
+        fail::<()>(Err("--pi needs a PI network and --q a Q network".into()));
+    }
+    let t0 = Instant::now();
+    let r = nntrain::tiny_exploitability(&q, &pi);
+    for (name, (e, b0, b1)) in ["PI, purify 0.1 (headline)", "PI, raw", "greedy Q"].iter().zip(r) {
+        println!("{:<26} exploitability {:.4} (BR {:+.4} / {:+.4})", name, e, b0, b1);
+    }
+    println!("networks trained on {} games; checked in {:.1?}. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.", pi.games, t0.elapsed());
 }
 
 fn cmd_play(args: &[String]) {

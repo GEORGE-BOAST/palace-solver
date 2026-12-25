@@ -61,6 +61,10 @@ Other commands:
 | `palace eval --players N [--search S]` | win rates against the baseline players, with confidence intervals |
 | `palace study --players N` | face-up selection study and in-play audit |
 | `palace ladder --players N` | value of each plain-English rule, added one at a time |
+| `palace nn-train --rules tiny\|house [--players N] [--games G] [--hours H]` | train a neural network by self-play (experimental, see below) |
+| `palace nn-bench --rules tiny\|house` | speed of self-play, of the learner and of the whole training loop |
+| `palace nn-exact --pi FILE --q FILE` | exact mini-game check of a trained network |
+| `palace eval --players N --net FILE [--search S] [--opp-search S]` | a network against the baselines, the table and the look-ahead |
 
 Trained tables for 2, 3 and 4 players are included in `strategy/`, and the raw output of
 every experiment quoted in the findings is in `logs/`.
@@ -94,6 +98,34 @@ every experiment quoted in the findings is in `logs/`.
   nothing else works, never pick up by choice).
 - **Rule player** (`src/rules_player.rs`): a player built only from rules a person can
   follow, each switchable, used to measure what each rule of thumb is worth.
+
+## Neural-network solver (work in progress)
+
+A network that sees the whole visible position instead of the table's coarse summary.
+The design is in [docs/neural-solver-design.md](docs/neural-solver-design.md) and the
+spec, with a section on what is built so far, in
+[docs/neural-solver-spec.md](docs/neural-solver-spec.md). The code is in `src/obs.rs`
+(what a player can see, turned into network inputs), `src/nn.rs` (the network and its
+weight file) and `src/nntrain.rs` (self-play, the learner, checkpoints). It has no
+dependencies either.
+
+```bash
+# the 8-card mini-game, then the exact check of the result
+./target/release/palace nn-train --rules tiny --games 8000000 --threads 6
+./target/release/palace nn-exact --pi strategy/nn/tiny-pi.pnn --q strategy/nn/tiny-q.pnn
+
+# two players, four hours, then matches against the baselines and the table
+./target/release/palace nn-train --rules house --players 2 --hours 4 --threads 6
+./target/release/palace eval --players 2 --net strategy/nn/2p-q.pnn --games 40000 --threads 6
+
+# carry on from the last checkpoint with a larger budget
+./target/release/palace nn-train --resume strategy/nn/2p --hours 8
+```
+
+A run writes `strategy/nn/NAME-q.pnn` and `NAME-pi.pnn` (the finished networks, about
+0.5 MB each) plus checkpoints that stay out of git. No trained network is included yet
+and no strength is claimed for this path: so far only the code, its tests and the speed
+measurements in `logs/nn-bench.txt` exist.
 
 ## What is proven and what is not
 

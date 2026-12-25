@@ -2,6 +2,14 @@ target/
 *.tmp
 strategy/*.new.bin
 
+# Neural-network training: checkpoints, optimiser state and anything buffer-like stay
+# local; only finished networks (strategy/nn/*.pnn) are committed
+runs/
+strategy/nn/*.ckpt
+strategy/nn/*.opt
+strategy/nn/*.buf
+strategy/nn/*.log
+
 # Terraform
 infra/.terraform/
 infra/backend.hcl

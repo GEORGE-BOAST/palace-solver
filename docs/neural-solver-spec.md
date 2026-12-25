@@ -1,6 +1,7 @@
 # Neural solver: technical spec for stages 0 and 1a (laptop only)
 
-Status: spec, nothing built. Written 2026-12-23. It implements stages 0 and 1a of
+Status: spec written 2026-12-23; code built up to the training loop, no long run yet
+(section 12 says what exists and where it differs).  It implements stages 0 and 1a of
 [neural-solver-design.md](neural-solver-design.md) and replaces that note wherever the
 two disagree (section 1 lists the differences).
 
@@ -613,3 +614,41 @@ network pass, which is what makes a laptop run of several million games possible
 - **Three and four players** get encoder and legality tests only. No equilibrium notion
   applies and no strength evidence for them comes from this work.
 - **Resume loses the buffers**, so a resumed run is not identical to an uninterrupted one.
+
+## 12. As built (2026-12-25)
+
+Build steps 1 to 3 of section 8 are done except for the two commands listed under "not
+built". No long run has been made: the mini-game gate run (step 4) and the stage 1a run
+(step 5) are still to do, and no trained network is committed.
+
+Where the code differs from the text above:
+
+| Spec | As built | Why |
+| --- | --- | --- |
+| Checkpoints in `runs/`, finished networks `strategy/nn-tiny-q.pnn` etc. | Everything under `strategy/nn/`: `NAME.q.ckpt`, `NAME.pi.ckpt` (f32), `NAME.opt` (Adam state, counters, settings) and the finished `NAME-q.pnn`, `NAME-pi.pnn` (f16). `.gitignore` keeps all but `*.pnn` out of git. Default `NAME` is `tiny` or `2p` / `3p` / `4p`. | One place for network files |
+| `palace nn-eval` | `palace eval --net FILE`: the network (Q or PI, told from the file) against random, lowest-card, the casual heuristic and the table. `--search S` makes the hero the rollout search with the network as base policy (against the heuristic, the bare network and the table). `--opp-search S` plays one match against the rollout search on the table. `--rules tiny` plays the mini-game. | Asked for as part of the existing command |
+| `.opt` holds the RNG state | No RNG state is stored: the random numbers of round r come from (seed, r), and of game g in it from (seed, r, g) | Nothing to save, and `engine::Rng` stays untouched |
+| `--hours` only | also `--secs`; time used before a `--resume` counts towards the limit | Short test runs |
+| Strength reading every `--eval-every` games | also a plain progress line every `--log-secs` | Long gaps between readings |
+| Persistent worker pool "if `nn-bench` shows the need" | Threads are started per step. Measured cost 0.05 to 0.10 ms against about 2 ms (mini-game) and about 11 ms (full game) per step | About 5% in the mini-game, 1% in the full game |
+| Q loss | `(out - result)^2`, gradient `2 (out - result)` | The spec did not fix the factor |
+
+Additions: `--clip`, `--quiet`; unknown options and unparsable values are errors, not
+silent defaults; `nn-bench` takes the `nn-train` options plus `--bench-secs`.
+
+Not built: `palace nn-feat` (gate 2, the tabular reference numbers) and `palace
+nn-export` (`nn-train` already writes the f16 files; the agreement statistics against
+f32 are not printed anywhere). The fallback `--avg-opp` is not built either.
+
+Tests added in `tests/nntrain.rs` (spec numbers 9, 10, 11, 13, 15 and a short and a
+60-second form of 17): backprop against central finite differences of an independent
+double-precision implementation of the loss, for every weight, both losses, 2 to 4
+players and one to three trunk layers; Adam by hand; fitting 64 fixed samples; 1 against
+6 threads; the reservoir; self-play records; settings; repeatability on one thread;
+a short run with resume; a short full-game run with the warm start. The 60-second run
+is `#[ignore]`d: `cargo test --release --test nntrain -- --ignored --nocapture smoke_60s`.
+
+Measured speed and memory: `logs/nn-bench.txt` and `logs/nn-smoke.txt`. The learner is
+slower than the kernel estimate of section 5.3 (see the log for the figures), so the
+games-per-hour planning figure should be taken from the log, not from that section.
+

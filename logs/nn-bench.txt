@@ -1,0 +1,48 @@
+Measured 2026-12-25 on an 8 GB Apple M1 (4 performance + 2 efficiency cores) shared with other work.
+Peak memory is the 'maximum resident set size' line of /usr/bin/time -l, in bytes.
+
+$ /usr/bin/time -l palace nn-bench --rules tiny --threads 6 --bench-secs 5
+nn-bench: tiny rules, 2 players, trunk [128, 128], head 64, 92929 weights, batch 512; 5 s per measurement
+self-play only (no learning):
+  untrained network, epsilon as at the start   1 thread(s):    61483 games/s     331837 decisions/s  (8.0 actions and 5.4 decisions per game, 2.8% drawn)
+  untrained network, epsilon as at the start   6 thread(s):   203401 games/s    1097233 decisions/s  (8.0 actions and 5.4 decisions per game, 2.8% drawn)
+learner only, batch 512 drawn from 205357 recorded decisions:
+  Q  1 thread(s):    102002 samples/s  (5.02 ms per step, Adam update included)
+  Q  6 thread(s):    254328 samples/s  (2.01 ms per step, Adam update included)
+  PI 1 thread(s):    103078 samples/s  (4.97 ms per step, Adam update included)
+  PI 6 thread(s):    204180 samples/s  (2.51 ms per step, Adam update included)
+starting and joining 5 threads: 0.104 ms per step
+whole loop (self-play and learning), 6 threads, 10 s, network self-play from scratch:
+  9218 games/s end to end (94000 games, 5.1 decisions and 20.7 training samples per game)
+  playing 0.5 s: 174954 games/s, 897434 decisions/s while playing
+  learning 9.6 s: 202424 samples/s while learning (1904 Q steps, 1904 PI steps of 512)
+resident memory now: 89 MB (run under `/usr/bin/time -l` for the peak)
+       40.59 real       112.99 user         3.48 sys
+            93388800  maximum resident set size
+           167707200  peak memory footprint
+
+$ /usr/bin/time -l palace nn-bench --rules house --players 2 --threads 6 --bench-secs 5
+nn-bench: house rules, 2 players, trunk [256, 256], head 128, 235009 weights, batch 1024; 5 s per measurement
+self-play only (no learning):
+  untrained network, epsilon as at the start   1 thread(s):      212 games/s      76792 decisions/s  (391.2 actions and 362.2 decisions per game, 92.2% drawn)
+  untrained network, epsilon as at the start   6 thread(s):      765 games/s     277964 decisions/s  (392.0 actions and 363.4 decisions per game, 92.3% drawn)
+  warm start: casual heuristic, 25% random     1 thread(s):    48881 games/s    4109786 decisions/s  (96.4 actions and 84.1 decisions per game, 0.0% drawn)
+  warm start: casual heuristic, 25% random     6 thread(s):   151916 games/s   12778629 decisions/s  (96.4 actions and 84.1 decisions per game, 0.0% drawn)
+learner only, batch 1024 drawn from 278282 recorded decisions:
+  Q  1 thread(s):     29614 samples/s  (34.58 ms per step, Adam update included)
+  Q  6 thread(s):     92427 samples/s  (11.08 ms per step, Adam update included)
+  PI 1 thread(s):     22078 samples/s  (46.38 ms per step, Adam update included)
+  PI 6 thread(s):     69218 samples/s  (14.79 ms per step, Adam update included)
+starting and joining 5 threads: 0.108 ms per step
+whole loop (self-play and learning), 6 threads, 10 s, heuristic warm start (Q steps only):
+  766 games/s end to end (7680 games, 83.7 decisions and 85.9 training samples per game)
+  playing 0.1 s: 106273 games/s, 8900367 decisions/s while playing
+  learning 9.9 s: 66455 samples/s while learning (644 Q steps, 0 PI steps of 1024)
+whole loop (self-play and learning), 6 threads, 10 s, network self-play from scratch, no warm start:
+  200 games/s end to end (2048 games, 302.5 decisions and 379.0 training samples per game)
+  playing 2.1 s: 979 games/s, 296183 decisions/s while playing
+  learning 8.1 s: 96027 samples/s while learning (607 Q steps, 151 PI steps of 1024)
+resident memory now: 184 MB (run under `/usr/bin/time -l` for the peak)
+       61.96 real       203.92 user         3.74 sys
+           193413120  maximum resident set size
+           286900944  peak memory footprint

@@ -1,0 +1,25 @@
+Measured 2026-12-25 on an 8 GB Apple M1 shared with other work. A 60-second test run, not the stage-0 gate run.
+Six-thread runs are not repeatable (and this one stops on the clock), so the figures move from run to run.
+Peak memory is the 'maximum resident set size' line, in bytes (the test program alone, already compiled).
+
+$ /usr/bin/time -l cargo test --release --test nntrain -- --ignored --nocapture smoke_60s
+running 1 test
+nn-train: tiny rules, 2 players, trunk [128, 128], head 64, 92929 weights per network, 6 threads, seed 1
+budget: 8000000 games, 60 s; batch 512, round 2000 games, Q ring 200000, PI reservoir 500000 (recency 2), reuse 2, pi-ratio 1, prior none
+    130000 games      10 s    12826 games/s  Q loss 0.2979  PI loss 0.2957  eps 0.050/0.050  lr 8.50e-4  7.7 actions/game  0.1% drawn  ring 200000/200000  reservoir 500000/500000
+    278000 games      20 s    14645 games/s  Q loss 0.2875  PI loss 0.3011  eps 0.050/0.050  lr 6.98e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    412000 games      30 s    13248 games/s  Q loss 0.2712  PI loss 0.3141  eps 0.050/0.050  lr 5.47e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    550000 games      40 s    13729 games/s  Q loss 0.2742  PI loss 0.3098  eps 0.050/0.050  lr 3.96e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    688000 games      51 s    13658 games/s  Q loss 0.2789  PI loss 0.3009  eps 0.050/0.050  lr 2.44e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+3000 final PI steps on 500000 stored records: mean loss 0.2769
+done: 834000 games in total, 834000 this session in 65 s (12854 games/s; playing 3 s, learning 61 s). Saved target/nn-test-smoke/smoke-q.pnn and target/nn-test-smoke/smoke-pi.pnn.
+smoke run: 834000 games in 64.9 s (12854 games/s); playing 3.2 s, learning 61.4 s; 16949 Q steps, 19949 PI steps; 307554 samples/s while learning; Q loss 0.2767, PI loss 0.2769
+greedy Q: 20,000 legal games, 7.7 actions per game, 0.0% drawn
+PI raw: 20,000 legal games, 7.7 actions per game, 0.0% drawn
+PI purify 0.1: 20,000 legal games, 7.7 actions per game, 0.0% drawn
+exact exploitability after 60 s (half-precision files): PI purify 0.1 0.0095, PI raw 0.0127, greedy Q 0.0071
+test smoke_60s ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 66.33s
+       66.50 real       260.27 user         8.74 sys
+            95043584  maximum resident set size
+             6079016  peak memory footprint
