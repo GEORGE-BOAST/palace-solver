@@ -1,0 +1,191 @@
+Independent audit of the neural-solver results (commits 52a605a to e6e85ec), 2026-12-25.
+Same 8 GB Apple M1, shared, at most 6 threads, nice -n 10, one job at a time. No source file was changed.
+
+Aim: to refute the figures in logs/nn-mini.txt, logs/nn-2p-train.txt, logs/nn-2p-eval.txt, README.md and
+FINDINGS.md. Everything below was run from a fresh local clone of e6e85ec (so from the committed weight
+files and the committed source, built from nothing), not from the working tree that produced the figures.
+
+VERDICT. Nothing was refuted. Every figure re-measured here agrees with the committed one to within the luck
+of the deal. Seven remarks on wording and on runs the summaries leave out are at the end.
+
+====================================================================================================================
+1. CLEAN BUILD AND TESTS
+
+$ git clone . <clone>; cd <clone>; /usr/bin/time -l nice -n 10 cargo test --release --offline -j 6
+  lib 1 passed; engine 14 passed; nn 27 passed, 2 ignored; nntrain 17 passed, 1 ignored; rules_player 1 passed
+  = 60 passed, 3 ignored, 0 failed. 74.8 s wall including a 22 s compile. Maximum resident set size 366 MB.
+$ cargo test --release --test nntrain -- --nocapture infoset_check
+  259657 nodes, 234010 information sets; networks 0 mismatches, peeking policy 5435 mismatches
+Cargo.toml has no [dependencies] section and Cargo.lock lists one package (palace).
+The wasm crate, which builds this library, still compiles for wasm32-unknown-unknown (built in the clone only).
+
+====================================================================================================================
+2. WHAT CHANGED SINCE 1fecfc2, AND WHICH FILES WERE MEASURED
+
+$ git diff --stat 1fecfc2..HEAD
+  28 files: .gitignore, FINDINGS.md, README.md, docs/neural-solver-spec.md, examples/nndiag.rs, six logs/nn-*.txt,
+  src/{exact,lib,main,nn,nnfeat,nntrain,obs}.rs, eight strategy/nn/*.pnn, tests/{nn,nntrain}.rs.
+  Nothing under web/, wasm/, infra/ or .github/; no strategy/blueprint-*.bin; src/engine.rs, eval.rs, policy.rs,
+  search.rs, table.rs and abs.rs are untouched. Working tree clean; main is ahead of origin/main (not pushed).
+  The six commits are plain commits (no amend, reset or rebase in the reflog).
+
+The committed weight files are the ones the logs measured:
+  - sha256 of all eight strategy/nn/*.pnn is the same in the clone and in the working tree.
+  - Each committed half-precision file is byte for byte the full-precision checkpoint the run left on disk
+    (untracked), rounded to half precision: 2p-q and 2p-pi (checkpoints of 3,103,744 games), tiny-q and tiny-pi
+    (8,000,000 games), tiny-seed2-pi and tiny-seed3-pi.
+  - tiny-seed2-* and tiny-seed3-* are byte for byte the files the seed 2 and seed 3 runs wrote.
+  - tiny-pi.pnn is NOT the file of the later repeat of seed 1 (0.0019); it is the first, pre-declared run.
+  - File times fit the log: run 2 ended 16:11:26, 6,651 s after its binary was copied at 14:20:35; no
+    training output exists between the logged runs, so no unlogged two-player run was found.
+
+====================================================================================================================
+3. MINI-GAME EXPLOITABILITY
+
+3a. The repo's own check on the committed files (clean build)
+$ palace nn-exact --pi strategy/nn/tiny-pi.pnn --q strategy/nn/tiny-q.pnn          (and the seed2, seed3 pairs)
+                PI purify 0.1                    PI raw                           greedy Q
+  seed 1        0.0006 (BR +0.4286 / -0.4273)    0.0041 (BR +0.4329 / -0.4248)    0.0071 (BR +0.4429 / -0.4286)
+  seed 2        0.0006 (BR +0.4286 / -0.4273)    0.0031 (BR +0.4307 / -0.4245)    0.0214 (BR +0.4286 / -0.3857)
+  seed 3        0.0032 (BR +0.4344 / -0.4280)    0.0050 (BR +0.4348 / -0.4248)    0.0000 (BR +0.4286 / -0.4286)
+  Each: 259657 decision nodes, 234010 information sets, 0 mismatches, 0 answers that are not distributions.
+
+3b. A second best response, written for this audit and sharing no code with src/exact.rs except the listing
+    of chance outcomes (exact::deals, exact::outcomes, both older than this work). The program was kept under
+    target/ and is not committed. How it differs:
+  - A player's information set is not the engine's 64-bit observation hash but an exact key built here: own
+    dealt cards, own face-up choice, both face-up rows once play starts, then for every move who made it, the
+    move, the rank a flip showed, and the player's own hand afterwards. Keys are compared in full, not hashed.
+  - The best response is solved one information set at a time over an explicit tree (reach-weighted action
+    values, deepest sets first), not by regrouping states as src/exact.rs does.
+  - The network is asked through NnPolicy::strategy, the function it plays with.
+  Result: 88 deals, 523041 nodes, 259657 decision nodes, 234010 information sets by the exact key, and the
+  key and the engine's hash agree one to one (0 clashes). All nine exploitability figures and all eighteen
+  best-response values equal 3a to the four decimals shown. Own information-set check: 0 mismatches for all
+  nine policies; largest distance of a probability sum from 1: 2.4e-7. 6.6 s and 305 MB for one pair of files.
+
+3c. The tree against real play. The best-response strategy from 3b was then played in sampled games with the
+    engine's own dealing (State::new, State::apply, Rng), the network choosing through NnPolicy::choose as in
+    a match. Mean result for the responder, standard error in brackets, beside the tree's value:
+                        games/seat   seat 0 sampled      tree       seat 1 sampled      tree
+  seed 1 PI purify 0.1   2,000,000   +0.4292 (0.0006)   +0.4286    -0.4271 (0.0006)   -0.4273
+  seed 1 greedy Q        2,000,000   +0.4421 (0.0006)   +0.4429    -0.4282 (0.0006)   -0.4286
+  seed 2 PI purify 0.1     500,000   +0.4283 (0.0013)   +0.4286    -0.4268 (0.0013)   -0.4273
+  seed 2 greedy Q          500,000   +0.4289 (0.0013)   +0.4286    -0.3857 (0.0013)   -0.3857
+  seed 3 PI purify 0.1     500,000   +0.4334 (0.0013)   +0.4344    -0.4287 (0.0013)   -0.4280
+  seed 3 greedy Q          500,000   +0.4289 (0.0013)   +0.4286    -0.4278 (0.0013)   -0.4286
+  All twelve are within 1.5 standard errors. Every sampled game stayed inside the enumerated tree. Sampling
+  cannot resolve 0.0006 itself; it shows that the tree, the chance probabilities and the policy being measured
+  are those of real play.
+
+3d. The 48-checkpoint summary, recounted from the table in logs/nn-mini.txt: PI purify 0.1 highest 0.0156,
+    48 of 48 below 0.02, 46 below 0.01; PI raw highest 0.0272, 47 below 0.02; greedy Q 0.0000 to 0.0464,
+    37 below 0.02, 20 read 0.0000. As claimed. The headline (PI, purify 0.1, seed 1) was fixed in the spec
+    commit 52a605a, before any training.
+
+3e. Mini-game matches, 40,000 games, committed match seeds (runs on several threads do not repeat exactly)
+$ palace eval --rules tiny --net strategy/nn/tiny-pi.pnn --games 40000 --threads 4
+  74.7% vs random, 60.8% vs lowest-card, 54.5% vs casual heuristic      (log: 74.6, 60.2, 54.2)
+$ same with tiny-q.pnn
+  74.4%, 61.4%, 54.1%                                                   (log: 74.6, 60.8, 53.9)
+
+====================================================================================================================
+4. TWO-PLAYER MATCHES ON OTHER DEALS
+
+`palace eval --net` has its match seeds (11 to 14) built in, so these matches were played by the audit program
+through the same eval::play_match, NnPolicy (purify 0.1 for PI) and TablePolicy (purify 0.1), with match seeds
+9001 to 9004 and 31337 to 31340, 6 threads. 20,000 games per match; wins / unfinished in square brackets.
+Unfinished games count as not won.
+
+  hero 2p-q.pnn          seeds 9001..                       seeds 31337..                      both (40,000)       log
+  vs random              98.0% (97.8-98.2) [19599/259]      98.1% (97.9-98.2) [19613/231]      98.0% (97.9-98.2)   98.1%
+  vs lowest-card         76.1% (75.5-76.7) [15225/117]      76.9% (76.3-77.4) [15371/132]      76.5% (76.1-76.9)   76.6%
+  vs casual heuristic    54.8% (54.1-55.5) [10954/38]       54.7% (54.0-55.4) [10945/47]       54.7% (54.3-55.2)   55.0%
+  vs strategy table      43.0% (42.3-43.7) [8599/74]        43.1% (42.5-43.8) [8630/68]        43.1% (42.6-43.6)   43.6%
+
+  hero 2p-pi.pnn
+  vs random              96.0% (95.7-96.3) [19200/625]      96.0% (95.7-96.3) [19203/634]      96.0% (95.8-96.2)   96.0%
+  vs lowest-card         75.3% (74.7-75.9) [15062/6]        75.6% (75.0-76.2) [15127/10]       75.5% (75.0-75.9)   75.5%
+  vs casual heuristic    54.8% (54.1-55.5) [10961/6]        54.8% (54.1-55.5) [10964/8]        54.8% (54.3-55.3)   55.0%
+  vs strategy table      42.5% (41.8-43.2) [8497/11]        42.7% (42.1-43.4) [8549/14]        42.6% (42.1-43.1)   42.7%
+
+  control, hero = strategy table, seeds 9001..: 99.5% vs random, 83.0% vs lowest-card, 64.2% (63.5-64.9) vs
+  casual heuristic                                                            (logs/eval-2p.txt: 99.6, 82.9, 63.9)
+
+Both targets are missed on these deals too: at most 43.8% against the table (target above 60%) and at most
+55.5% against the casual heuristic (target above 70%) at the top of any interval.
+
+The committed command again, committed seeds, clean build:
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-q.pnn --games 40000 --threads 6
+  98.2% (98.0-98.3), 76.8% (76.4-77.2), 54.7% (54.2-55.2), 43.6% (43.1-44.0)
+$ same with 2p-pi.pnn
+  96.1% (95.9-96.3), 76.0% (75.6-76.4), 54.7% (54.2-55.2), 42.5% (42.0-42.9)
+
+Network alone against the table with look-ahead, 1,500 games, committed command and seed:
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-q.pnn --opp-search 80 --games 1500 --threads 6
+  48.3% (45.7-50.8), 4.5% unfinished                                          (log: 46.9% (44.4-49.5), 2.9%)
+$ same with 2p-pi.pnn
+  46.5% (44.0-49.0), 3.1% unfinished                                          (log: 48.1% (45.5-50.6), 2.7%)
+
+Look-ahead on the network against look-ahead on the table: the 300-game match (1 h 50 min) was NOT repeated.
+A 36-game probe with the committed command:
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-q.pnn --search 80 --opp-search 80 --games 36 --threads 6
+  22.2% (11.7-38.1), 13.9% unfinished                                         (log: 20.3% (16.2-25.2), 23.3%)
+  Enough to say it is well below the 55% target; not enough to check 20.3% closely.
+
+Habits, the committed tool (one thread, fixed seed, so it repeats exactly):
+$ ./target/release/examples/nndiag strategy/nn/2p-q.pnn strategy/nn/2p-pi.pnn
+  All four lines identical to section 4 of logs/nn-2p-eval.txt, digit for digit.
+
+Networks of the runs that were not kept, from the files those runs left under target/ (not committed), 10,000
+games per match, seeds 5001 to 5004, value network playing its best-scoring move:
+                                   vs random   vs lowest   vs casual            vs table             log (vs casual / vs table)
+  run 1, checkpoint 430,080 games  83.7%       50.1%       22.3% (21.5-23.2)    18.0% (17.2-18.8)    22.6 / 15.8 (2,000 games)
+  pilot A, final file              95.8%       69.9%       44.9% (43.9-45.8)    33.7% (32.8-34.6)    43.6 / 32.5 (4,000 games)
+  pilot C, final file              94.9%       66.9%       42.1% (41.1-43.0)    29.9% (29.0-30.8)    40.7 / 31.6 (4,000 games)
+
+====================================================================================================================
+5. THE CURVE AND THE ARITHMETIC, RECOMPUTED FROM logs/nn-2p-train.txt
+
+  - Five-reading averages of run 2 (greedy Q vs casual / vs table / PI vs casual / vs table): 44.1 32.0 49.7 36.0,
+    47.1 34.6 50.0 37.6, 50.6 37.6 52.2 39.5, 53.5 40.7 53.2 40.2, 53.6 42.0 54.6 41.1, 55.1 44.3 54.5 42.5.
+    Identical to the log.
+  - Straight-line fits, points per million games (standard error): last 16 readings +2.2 (0.7), +4.4 (0.6),
+    +1.5 (0.4), +2.2 (0.5); last 11 readings +2.1 (1.2), +3.8 (1.2), +0.6 (0.4), +2.4 (0.9). The log has 0.8
+    and 3.9 in two places; rounding.
+  - Training wall-clock 118 + 1,095 + 154 + 365 + 6,651 = 8,383 s = 139.7 minutes. Correct.
+  - Table alone against table with look-ahead "25.9%": logs/eval-2p-search.txt has 74.1% with 0.0% unfinished,
+    so 25.9% is right. Table trained on 100,000,000 games in 3,000 s: logs/train-2p.log. Correct.
+
+====================================================================================================================
+6. REMARKS (none of them changes a result)
+
+  1. A fourth 8,000,000-game mini-game run exists: seed 1 again after the review fixes, 508 s, ending at 0.0019
+     (PI purify 0.1). It is in logs/nn-mini.txt and in the spec, and the committed tiny-pi.pnn is the first
+     run's file, not this one. But README.md and FINDINGS.md give only "0.0006, and 0.0006 and 0.0032 in two
+     repeats", and the "1,477 s (24.6 minutes)" total leaves it out: with it the four runs took 1,985 s (33.1
+     minutes), still under the 40 allowed. All four runs are below 0.02.
+  2. Thirteen short mini-game runs (30,000 to 150,000 games, a few seconds each, about 2.5 minutes in all) left
+     files under target/nn-fix/ at 13:14 to 13:16. They are not in any log. They came after the three headline
+     runs (12:32 to 12:50) and look like trials for the 150,000-game learning test, so they cannot have shaped
+     the headline; they are simply unrecorded.
+  3. FINDINGS.md says the value network ended at "55% and 44%". Those are averages of the last five readings
+     taken during training. The finished file measures 43.6% against the table in the log and 43.1%
+     (42.6-43.6) here; the table directly above that sentence has the right figure.
+  4. Run 1's checkpoint against the table: 15.8% in the log (2,000 games), 18.0% (17.2-18.8) here (10,000
+     games). About 2.4 standard errors apart, the largest gap found; the conclusion (far below the table) holds.
+  5. logs/nn-mini.txt says two runs of the same mini-game match differ by up to 0.4 points; one pair here
+     differs by 0.6 (PI vs lowest-card, 60.8 against 60.2). Ordinary noise for 40,000 games.
+  6. FINDINGS.md states as fact why the networks come close to the table with look-ahead (the look-ahead plans
+     against an opponent who answers as the table would). The matches show only that the three players do not
+     line up in one order; in the re-run here the value network won 48.3% and the look-ahead player 47.2%,
+     with 4.5% unfinished. The reason given is consistent with src/search.rs (both seats of
+     every play-out use the table) but no experiment tested it.
+  7. The release binary built in the clone is not byte-identical to the one in the working tree (build paths
+     differ), so "the binary that played the final matches is the one that trained run 2" could not be checked
+     by comparing files. Indirectly: no file under src/ is newer than that binary, and the clean build reproduces
+     its output.
+
+NOT DONE: the 300-game look-ahead match; any re-training (all four mini-game runs and the five two-player
+runs are taken from their logs, only their saved networks were re-measured); the test counts claimed for the
+earlier commits; three and four players (no network exists).
