@@ -15,7 +15,7 @@ use crate::eval::play_match;
 use crate::exact::{exploitability, infoset_check, InfoCheck};
 use crate::nn::*;
 use crate::obs::*;
-use crate::policy::{heuristic_action, HeuristicP};
+use crate::policy::{heuristic_action, HeuristicP, Policy};
 use crate::table::{Table, TablePolicy};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -459,6 +459,14 @@ pub struct Round {
 /// with 25% random moves. Forced moves are played without a record. Returns the
 /// number of actions and the winner (-1 for a draw).
 pub fn play_one(ru: &Rules, q: Option<&Net>, eps: f32, eps_setup: f32, rng: &mut Rng, out: &mut Vec<Step>) -> (u16, i8) {
+    play_one_vs(ru, q, eps, eps_setup, rng, out, None)
+}
+
+/// `play_one` with one seat handed to a fixed player (`guest`: the player and its
+/// seat). The guest's moves are played as it chooses them and are not recorded, so
+/// the network learns only from its own decisions. With `None` this is `play_one`,
+/// random numbers included.
+pub fn play_one_vs(ru: &Rules, q: Option<&Net>, eps: f32, eps_setup: f32, rng: &mut Rng, out: &mut Vec<Step>, guest: Option<(&dyn Policy, usize)>) -> (u16, i8) {
     let start = out.len();
     let mut s = State::new(ru, rng);
     let mut m = Moves::new();
@@ -470,6 +478,13 @@ pub fn play_one(ru: &Rules, q: Option<&Net>, eps: f32, eps_setup: f32, rng: &mut
             continue;
         }
         let me = s.turn as usize;
+        if let Some((pol, seat)) = guest {
+            if seat == me {
+                let a = pol.choose(ru, &s, rng);
+                s.apply(ru, a, rng);
+                continue;
+            }
+        }
         let o = Obs::from_state(ru, &s, me);
         let (best, e) = match q {
             Some(net) => {
@@ -502,6 +517,14 @@ pub fn play_one(ru: &Rules, q: Option<&Net>, eps: f32, eps_setup: f32, rng: &mut
 /// and the records come back in game order, so the result does not depend on which
 /// thread played which game.
 pub fn play_round(ru: &Rules, q: Option<&Net>, n_games: u64, seed: u64, round: u64, eps: f32, eps_setup: f32, threads: usize) -> Round {
+    play_round_vs(ru, q, n_games, seed, round, eps, eps_setup, threads, &[])
+}
+
+/// `play_round` in which a share of the games has one seat (chosen at random) played
+/// by a fixed player: `guests` lists (share of games, player). The shares must sum to
+/// at most 1; the rest of the games are plain self-play. Which games get a guest
+/// depends on (seed, round, game number) only. With no guests this is `play_round`.
+pub fn play_round_vs(ru: &Rules, q: Option<&Net>, n_games: u64, seed: u64, round: u64, eps: f32, eps_setup: f32, threads: usize, guests: &[(f32, &dyn Policy)]) -> Round {
     struct Out {
         steps: Vec<Step>,
         spans: Vec<(u64, usize, usize)>,
@@ -522,7 +545,20 @@ pub fn play_round(ru: &Rules, q: Option<&Net>, n_games: u64, seed: u64, round: u
             }
             let mut rng = Rng::new(mixk(base, g));
             let start = o.steps.len();
-            let (plies, winner) = play_one(ru, q, eps, eps_setup, &mut rng, &mut o.steps);
+            let mut guest = None;
+            if !guests.is_empty() {
+                // a separate stream, so the game itself is dealt as it would be without guests
+                let mut gr = Rng::new(mixk(mixk(base, g), 0x6775_6573_74));
+                let mut u = gr.f32();
+                for &(share, pol) in guests {
+                    if u < share {
+                        guest = Some((pol, gr.below(ru.n_players as u32) as usize));
+                        break;
+                    }
+                    u -= share;
+                }
+            }
+            let (plies, winner) = play_one_vs(ru, q, eps, eps_setup, &mut rng, &mut o.steps, guest);
             o.spans.push((g, start, o.steps.len()));
             o.plies += plies as u64;
             if winner < 0 {
@@ -576,6 +612,11 @@ pub struct Cfg {
     pub eps_setup_end: f32,
     pub prior_heuristic: bool,
     pub warm_games: u64,
+    /// after the warm start: share of games in which one seat is played by the casual
+    /// heuristic (0 = plain self-play, the spec's method)
+    pub vs_heuristic: f32,
+    /// the same for the strategy table of this player count (full game only)
+    pub vs_table: f32,
     pub pi_cap: usize,
     pub pi_ratio: f64,
     pub pi_recency: f64,
@@ -588,11 +629,11 @@ pub struct Cfg {
     pub quiet: bool,
 }
 
-const FLAGS: [&str; 33] = [
+const FLAGS: [&str; 35] = [
     "--rules", "--players", "--games", "--hours", "--secs", "--threads", "--out", "--resume", "--seed", "--trunk", "--head", "--batch",
     "--round-games", "--ring", "--reuse", "--lr", "--lr-end", "--eps", "--eps-end", "--eps-setup", "--eps-setup-end", "--prior",
     "--warm-games", "--pi-cap", "--pi-ratio", "--pi-recency", "--final-pi-steps", "--eval-every", "--ckpt-secs", "--log-secs", "--clip",
-    "--quiet", "--bench-secs",
+    "--quiet", "--bench-secs", "--vs-heuristic", "--vs-table",
 ];
 
 fn find<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
@@ -648,6 +689,8 @@ impl Cfg {
                 eps_setup_end: 0.05,
                 prior_heuristic: false,
                 warm_games: 0,
+                vs_heuristic: 0.0,
+                vs_table: 0.0,
                 pi_cap: 500_000,
                 pi_ratio: 1.0,
                 pi_recency: 2.0,
@@ -682,6 +725,8 @@ impl Cfg {
                 eps_setup_end: 0.05,
                 prior_heuristic: true,
                 warm_games: 200_000,
+                vs_heuristic: 0.0,
+                vs_table: 0.0,
                 pi_cap: 2_000_000,
                 pi_ratio: 0.25,
                 pi_recency: 2.0,
@@ -781,6 +826,14 @@ impl Cfg {
             return Err("the mini-game is trained with --prior none only (its check must involve no hand-made play)".into());
         }
         set(args, "--warm-games", &mut c.warm_games)?;
+        set(args, "--vs-heuristic", &mut c.vs_heuristic)?;
+        set(args, "--vs-table", &mut c.vs_table)?;
+        if !(c.vs_heuristic >= 0.0 && c.vs_table >= 0.0 && c.vs_heuristic + c.vs_table <= 1.0) {
+            return Err("--vs-heuristic and --vs-table are shares of the games: each at least 0, together at most 1".into());
+        }
+        if tiny && (c.vs_heuristic > 0.0 || c.vs_table > 0.0) {
+            return Err("the mini-game is trained by plain self-play only (its check must involve no hand-made play)".into());
+        }
         set(args, "--pi-cap", &mut c.pi_cap)?;
         set(args, "--pi-ratio", &mut c.pi_ratio)?;
         set(args, "--pi-recency", &mut c.pi_recency)?;
@@ -834,6 +887,8 @@ impl Cfg {
             ("--eps-setup-end", self.eps_setup_end.to_string()),
             ("--prior", if self.prior_heuristic { "heuristic".into() } else { "none".into() }),
             ("--warm-games", self.warm_games.to_string()),
+            ("--vs-heuristic", self.vs_heuristic.to_string()),
+            ("--vs-table", self.vs_table.to_string()),
             ("--pi-cap", self.pi_cap.to_string()),
             ("--pi-ratio", self.pi_ratio.to_string()),
             ("--pi-recency", self.pi_recency.to_string()),
@@ -1120,20 +1175,24 @@ fn strength(cfg: &Cfg, ru: &Rules, q: &Net, pi: &Net, table: Option<&Table>) -> 
         let r = tiny_exploitability(q, pi);
         format!("exact exploitability: PI purify 0.1 {:.4}, PI raw {:.4}, greedy Q {:.4}  ({:.0?})", r[0].0, r[1].0, r[2].0, t0.elapsed())
     } else {
-        let hero = NnPolicy { net: q, purify: 0.0, label: "greedy Q".into() };
-        let a = play_match(ru, &hero, &HeuristicP, 4000, cfg.threads, 101);
+        // one reading per network: greedy Q (the head-to-head candidate) and the
+        // averaged policy PI with purify 0.1; match seeds 101 to 104 are used nowhere else
         let cell = |m: crate::eval::MatchResult| {
             let (lo, hi) = m.ci();
             format!("{:.1}% ({:.1}-{:.1})", 100.0 * m.rate(), 100.0 * lo, 100.0 * hi)
         };
-        let mut s = format!("greedy Q, 4000 games each: vs casual heuristic {}", cell(a));
-        match table {
-            Some(t) => {
-                let bp = TablePolicy { table: t, abs: CoarseAbs, purify: 0.1, label: "table".into() };
-                let b = play_match(ru, &hero, &bp, 4000, cfg.threads, 102);
-                s.push_str(&format!(", vs table {}", cell(b)));
+        let bp = table.map(|t| TablePolicy { table: t, abs: CoarseAbs, purify: 0.1, label: "table".into() });
+        let mut s = String::from("4000 games each:");
+        for (i, (name, hero)) in [("greedy Q", NnPolicy { net: q, purify: 0.0, label: "greedy Q".into() }), ("PI purify 0.1", NnPolicy { net: pi, purify: 0.1, label: "PI".into() })].iter().enumerate() {
+            let a = play_match(ru, hero, &HeuristicP, 4000, cfg.threads, 101 + 2 * i as u64);
+            s.push_str(&format!("{} {} vs casual heuristic {}", if i == 0 { "" } else { ";" }, name, cell(a)));
+            match &bp {
+                Some(bp) => {
+                    let b = play_match(ru, hero, bp, 4000, cfg.threads, 102 + 2 * i as u64);
+                    s.push_str(&format!(", vs table {}", cell(b)));
+                }
+                None => s.push_str(", no table file found"),
             }
-            None => s.push_str(", no table file found"),
         }
         s
     }
@@ -1218,7 +1277,18 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
         ql = Learner::new(Net::new(KIND_Q, &ru, &cfg.trunk, &[cfg.head], cfg.seed), threads);
         pl = Learner::new(Net::new(KIND_PI, &ru, &cfg.trunk, &[cfg.head], cfg.seed.wrapping_add(1)), threads);
     }
-    let table = if cfg.tiny || cfg.eval_every == 0 { None } else { Table::load(&format!("strategy/blueprint-{}p.bin", cfg.players)).ok() };
+    let table = if cfg.tiny || (cfg.eval_every == 0 && cfg.vs_table == 0.0) { None } else { Table::load(&format!("strategy/blueprint-{}p.bin", cfg.players)).ok() };
+    if cfg.vs_table > 0.0 && table.is_none() {
+        return Err(format!("--vs-table needs strategy/blueprint-{}p.bin", cfg.players));
+    }
+    let guest_table = table.as_ref().map(|t| TablePolicy { table: t, abs: CoarseAbs, purify: 0.1, label: "table".into() });
+    let mut guests: Vec<(f32, &dyn Policy)> = Vec::new();
+    if cfg.vs_heuristic > 0.0 {
+        guests.push((cfg.vs_heuristic, &HeuristicP));
+    }
+    if let (true, Some(t)) = (cfg.vs_table > 0.0, guest_table.as_ref()) {
+        guests.push((cfg.vs_table, t));
+    }
     say(format!(
         "nn-train: {} rules, {} players, trunk {:?}, head {}, {} weights per network, {} threads, seed {}",
         if cfg.tiny { "tiny" } else { "house" },
@@ -1242,6 +1312,13 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
         cfg.pi_ratio,
         if cfg.prior_heuristic { format!("heuristic for {} games", cfg.warm_games) } else { "none".into() }
     ));
+    if !guests.is_empty() {
+        say(format!(
+            "NOT plain self-play: after the warm start one seat is played by the casual heuristic in {:.0}% of the games and by the strategy table in {:.0}%; only the network's own decisions are recorded",
+            100.0 * cfg.vs_heuristic,
+            100.0 * cfg.vs_table
+        ));
+    }
 
     let mut ring: Vec<Rec> = Vec::new();
     let mut ring_pos = 0usize;
@@ -1307,7 +1384,7 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
 
         // 1. play
         let tp = Instant::now();
-        let r = play_round(&ru, if warm { None } else { Some(&ql.net) }, n_games, cfg.seed, round, eps, eps_setup, threads);
+        let r = play_round_vs(&ru, if warm { None } else { Some(&ql.net) }, n_games, cfg.seed, round, eps, eps_setup, threads, if warm { &[] } else { &guests });
         play_secs += tp.elapsed().as_secs_f64();
 
         // 2. store

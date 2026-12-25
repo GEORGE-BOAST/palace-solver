@@ -3,7 +3,9 @@
 Status: spec written 2026-12-23; code built up to the training loop (section 12 says
 what exists and where it differs). The mini-game check, goal 1 below, was run on
 2026-12-25 and passed (section 13); defects found in review afterwards are fixed and
-described in sections 12 and 13, and none of them changed a figure. The two-player run, goal 2, has not been made.  It implements stages 0 and 1a of
+described in sections 12 and 13, and none of them changed a figure. The two-player
+run, goal 2, was made on 2026-12-25 and missed: the network is weaker than the table
+(section 14). It implements stages 0 and 1a of
 [neural-solver-design.md](neural-solver-design.md) and replaces that note wherever the
 two disagree (section 1 lists the differences).
 
@@ -432,7 +434,7 @@ the table" and the learning curve is published as it is.
 | --- | --- |
 | `palace nn-feat [--games 4000000] [--threads 4]` | Mini-game reference numbers from committed code: CFR+ and its argmax-purified strategy; feature floor (`ObsAbs` through the existing `train` and `train_q`); tabular stand-in of this method on `ObsAbs` keys (greedy Q and averaged policy). Also runs the exhaustive information-set check. |
 | `palace nn-bench [--rules house\|tiny] [--players N] [--trunk 256,256] [--head 128] [--threads 6] [--secs 20]` | Decisions/s, training samples/s (Q and PI), end-to-end games/s including learning, cost of thread start-up per step, peak memory; for 1 and T threads. Run before any long job. |
-| `palace nn-train --rules house\|tiny [--players N] [--games G] [--hours H] [--threads 6] [--out runs/NAME] [--resume runs/NAME] [--seed 1] [--trunk ..] [--head ..] [--batch ..] [--round-games ..] [--ring ..] [--reuse ..] [--lr ..] [--lr-end ..] [--eps ..] [--eps-end ..] [--eps-setup ..] [--eps-setup-end ..] [--prior heuristic\|none] [--warm-games ..] [--pi-cap ..] [--pi-ratio ..] [--pi-recency ..] [--final-pi-steps ..] [--eval-every G] [--ckpt-secs 600]` | The loop of section 5. Stops at `--games` or `--hours`, whichever comes first. |
+| `palace nn-train --rules house\|tiny [--players N] [--games G] [--hours H] [--threads 6] [--out runs/NAME] [--resume runs/NAME] [--seed 1] [--trunk ..] [--head ..] [--batch ..] [--round-games ..] [--ring ..] [--reuse ..] [--lr ..] [--lr-end ..] [--eps ..] [--eps-end ..] [--eps-setup ..] [--eps-setup-end ..] [--prior heuristic\|none] [--warm-games ..] [--vs-heuristic SHARE] [--vs-table SHARE] [--pi-cap ..] [--pi-ratio ..] [--pi-recency ..] [--final-pi-steps ..] [--eval-every G] [--ckpt-secs 600]` | The loop of section 5. Stops at `--games` or `--hours`, whichever comes first. `--vs-heuristic` and `--vs-table` (added for section 14, default 0) hand one seat to a fixed player in that share of the games. |
 | `palace nn-exact --pi FILE [--q FILE]` | Exact mini-game exploitability: PI purify 0.1 (headline), PI raw, greedy Q; same line format as `palace exact`. |
 | `palace nn-eval --players N --q FILE [--pi FILE] [--games 40000] [--threads 6] [--search S]` | Win rates with Wilson intervals against random, lowest-card, casual heuristic and the table (read only). With `--search S`: look-ahead on the network against look-ahead on the table. |
 | `palace nn-export --in runs/NAME-q.pnn --out strategy/FILE.pnn [--dtype f16]` | Checkpoint to shipped file; prints size and, on 2,000 positions, the largest output difference and best-move agreement against f32. |
@@ -624,7 +626,7 @@ network pass, which is what makes a laptop run of several million games possible
 
 Build steps 1 to 3 of section 8 are done except for the command listed under "not
 built". Step 4, the mini-game gate run, is in section 13. The stage 1a run (step 5) is
-still to do.
+in section 14.
 
 Order of the gates as it happened: the mini-game run (gate 4) was made before `palace
 nn-feat` (gate 2) existed, against the order of section 6. `nn-feat` was built
@@ -788,7 +790,7 @@ hand-written learner and the averaging produce a near-equilibrium policy in a ga
 small enough to check exactly, from random initial weights, with no hand-made play and
 no search. It says nothing about the 52-card game: the mini-game has 234,010
 information sets and the network has 92,929 weights and sees every one of them many
-times, which will not be true of the full game. Goal 2 (beating the table) is untested.
+times, which will not be true of the full game. Goal 2 (beating the table) was untested at this point; section 14 has it.
 
 **Gate 2, made up afterwards (`logs/nn-feat.txt`).** The gates of section 6 were not
 taken in order: the run above was made while `palace nn-feat` did not exist, so at that
@@ -811,3 +813,95 @@ holds: the greedy table does not settle, the average of its best moves does. So 
 `nn-feat`: the rows of section 9 on softmax play, on an opponent playing the average
 policy, on the CFR+ strategy cut down to its most likely move, and on dropping fields
 from the key. Those remain the unverified working numbers of the harness.
+
+## 14. Stage 1a result: the two-player run (2026-12-25)
+
+Goal 2 is **not met**: the network does not beat the table. By the rule of section 6
+the result is "keep the table", and the learning curve is published as it is
+(`logs/nn-2p-train.txt`; matches in `logs/nn-2p-eval.txt`; write-up in the section
+"Neural network (experimental)" of `FINDINGS.md`).
+
+Training time was capped at 150 minutes in total for this stage (not the "few hours"
+of the goal, and not `--hours 4`); 139.7 minutes were used, 110.8 of them by the run
+that was kept.
+
+**What was run, in order.**
+
+1. *The settings of section 5.1 unchanged* (planned for 142 minutes). After the warm
+   start greedy Q scored 38% and then 27% against the casual heuristic; in self-play it
+   fell further, to 18.0% against the casual heuristic and 13.7% against the table at
+   700,000 games, with games lengthening (158 actions, 8.6% drawn). Stopped by hand
+   after 18 minutes. Its checkpoint at 430,000 games picked the pile up in 32% of the
+   decisions where a card could be played (table: 10.6%). The risk "self-play of this
+   kind can stall" of the design note happened in its plainest form: two copies of a
+   network that hoards do not punish each other.
+2. *Pilot A, warm start only, 150 s.* Trained only on casual-heuristic games with 25%
+   random moves, the best-scoring move should at least beat that heuristic. It scored
+   43.6% after 168,000 games. So the fault is already in step one: ranking moves that
+   differ by a few points of win chance from win/loss targets needs more samples than
+   this, and the warm start of section 5 does not hand self-play a competent player.
+3. *Pilot C, learning rate 2e-4 constant, plain self-play, 360 s.* Greedy Q held 41 to
+   46% against the casual heuristic over its first 63,000 self-play games instead of
+   falling, but games lengthened again (216 actions, 17.8% drawn).
+4. *The run that was kept, 6,600 s:*
+   `palace nn-train --rules house --players 2 --secs 6600 --threads 6 --seed 1
+   --warm-games 100000 --vs-heuristic 0.5 --lr 2e-4 --lr-end 2e-5 --eval-every 100000
+   --log-secs 300`. 3,103,744 games, 467 games/s (80% of the time in the learner), peak
+   memory footprint 401 MB.
+
+**Departures from this spec in the run that was kept.** They are the reason the result
+is labelled experimental.
+
+| Section 5 | As run | Why |
+| --- | --- | --- |
+| Plain self-play after the warm start | `--vs-heuristic 0.5` (new): in half of the games one seat, chosen at random, is played by the casual heuristic without exploration; only the network's own decisions are recorded. Default 0, and refused for the mini-game, so sections 6 and 13 are untouched. `--vs-table` exists as well and was not used: the table was never a training opponent. | An opponent that goes out punishes hoarding. Not plain self-play, and the casual heuristic is no longer an unseen opponent in the matches |
+| Learning rate 1e-3 falling to 1e-4 | 2e-4 falling to 2e-5 | Pilot C against run 1 |
+| Warm start 200,000 games | 100,000 | As in the pilots; in run 1 greedy Q was worse after 200,000 warm-up games than after 100,000 |
+| Curve: greedy Q only | Greedy Q and PI purify 0.1 at every reading | Both are candidates |
+
+These settings were chosen by hand after one failed run and two pilots of a few
+minutes, each seen once, on one seed. That is selection on thin evidence; none of the
+three changes was tested on its own over a full-length run.
+
+**Result** (half-precision files `strategy/nn/2p-q.pnn`, `2p-pi.pnn`; 40,000 games per
+match, seeds 11 to 14, which training does not use):
+
+| | vs random | vs lowest-card | vs casual heuristic | vs table |
+| --- | --- | --- | --- | --- |
+| greedy Q | 98.1% (98.0-98.2) | 76.6% (76.2-77.1) | 55.0% (54.5-55.5) | 43.6% (43.1-44.1) |
+| PI, purify 0.1 | 96.0% (95.8-96.2) | 75.5% (75.1-76.0) | 55.0% (54.5-55.5) | 42.7% (42.3-43.2) |
+| table (for comparison) | 99.6% | 82.9% | 63.9% | 50% |
+
+- Stage 1a success (a network above 50% against the table, whole interval above 50%):
+  **not met**, by 6 to 7 points.
+- Design note targets (above 60% against the table, above 70% against the casual
+  heuristic): **not met**.
+- Look-ahead on greedy Q against look-ahead on the table (80 play-outs): 20.3%
+  (16.2-25.2) over 300 games, 23.3% of them unfinished at the action limit; target above
+  55%: **not met**. Only 300 of the 1,500 games asked for were played, because one game
+  took 22 s on 6 threads (the network is called at every play-out step), which makes
+  1,500 games about 9 hours.
+- Greedy Q alone against look-ahead on the table: 46.9% (44.4-49.5), 1,500 games; PI
+  48.1% (45.5-50.6). The table alone scores 25.9% in that match. See `FINDINGS.md` for
+  why this is a statement about the look-ahead player and not about the network.
+
+**The curve.** Averages of five readings (20,000 games) for greedy Q: 44.1% / 32.0%
+(casual / table) over 200,000 to 600,000 games, 50.6% / 37.6% over 1.2M to 1.6M, 55.1%
+/ 44.3% over 2.7M to 3.1M. A straight line through the last 16 readings rises by 4.4
+(standard error 0.6) points per million games against the table for greedy Q and 2.2
+(0.5) for PI. So it was still improving against the table when the budget ended. The
+learning rate and exploration fall on a schedule that ends with the run, so part of the
+late rise may be the schedule; a longer run is a new experiment, not an extrapolation.
+
+**What section 11 got right and wrong.** "It may not beat the table": yes. "PI may be
+clearly weaker than greedy Q head to head": no, the two are within a point of each
+other against the casual heuristic and the table (and two points against random). "The warm start biases early training towards the casual heuristic's
+habits (for example never picking up by choice)": the opposite happened, greedy play on
+the warm-start values picks up far too often. "Speed is unmeasured end to end": 467
+games/s, inside the 300 to 600 planning figure.
+
+**Not done.** No repeat seed. No ablation of the three changes. No run of plain
+self-play at the lower learning rate beyond 6 minutes, so it is not known whether the
+guest opponent was needed at all. No 3- or 4-player network. No AWS run (stage 1b), and
+none should be planned from this result without a method change: the open problem is
+sample efficiency (pilot A), which more machines address only by brute force.

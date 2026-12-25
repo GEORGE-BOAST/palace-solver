@@ -1,0 +1,103 @@
+Stage 1a: matches of the finished two-player networks, 2026-12-25. 8 GB Apple M1 shared with other work,
+6 threads, nice -n 10. The networks are strategy/nn/2p-q.pnn (value network, plays its best-scoring move) and
+strategy/nn/2p-pi.pnn (averaged policy, purify 0.1), both from run 2 of logs/nn-2p-train.txt: 3,103,744 games,
+half-precision files, 235,009 weights each. "palace" is ./target/release/palace. Everything here can be re-run
+from a clone with the command shown.
+
+SEEDS. `palace eval --net` uses match seeds 11 to 14. Training draws its games from (seed 1, round, game number)
+through another mixing function, and the learning-curve matches use seeds 101 to 104, so none of these deals was
+seen in training or used to pick settings. The hero takes each seat in turn. Intervals are 95% Wilson intervals
+and cover the luck of the deal only: there is one training run, so the run-to-run spread is unknown.
+
+OPPONENTS SEEN IN TRAINING. The casual heuristic played one seat in half of the training games (and the warm
+start was its games), so the "vs casual-heuristic" lines are against an opponent the network trained on. The
+strategy table, the look-ahead player, the random player and the lowest-card player were never opponents in
+training.
+
+REFERENCE (logs/eval-2p.txt, logs/eval-2p-search.txt): the strategy table scores 99.6% vs random, 82.9% vs
+lowest-card, 63.9% (63.4-64.4) vs the casual heuristic; the table with 80-rollout look-ahead beats the table
+alone 74.1% (71.8-76.2, 1,500 games).
+TARGETS (docs/neural-solver-design.md): network alone above 60% vs the table and above 70% vs the casual
+heuristic; look-ahead on the network above 55% vs look-ahead on the table.
+
+====================================================================================================================
+1. THE NETWORKS ALONE, 40,000 games per match
+
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-q.pnn --games 40000 --threads 6
+2 players, hero = network (Q network, best-scoring move) [strategy/nn/2p-q.pnn, 235009 weights, trained on 3103744 games]. Chance level is 50.0%.
+  vs random                              98.1%  (95% CI 98.0-98.2%, 40000 games, 1.2% unfinished, avg 172 turns)
+  vs lowest-card                         76.6%  (95% CI 76.2-77.1%, 40000 games, 0.6% unfinished, avg 98 turns)
+  vs casual-heuristic                    55.0%  (95% CI 54.5-55.5%, 40000 games, 0.2% unfinished, avg 90 turns)
+  vs solver table                        43.6%  (95% CI 43.1-44.1%, 40000 games, 0.3% unfinished, avg 128 turns)
+  [175.86 s of processor time, 30.333 s wall-clock]
+
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-pi.pnn --games 40000 --threads 6
+2 players, hero = network (PI network, purify 0.1) [strategy/nn/2p-pi.pnn, 235009 weights, trained on 3103744 games]. Chance level is 50.0%.
+  vs random                              96.0%  (95% CI 95.8-96.2%, 40000 games, 3.2% unfinished, avg 177 turns)
+  vs lowest-card                         75.5%  (95% CI 75.1-76.0%, 40000 games, 0.0% unfinished, avg 88 turns)
+  vs casual-heuristic                    55.0%  (95% CI 54.5-55.5%, 40000 games, 0.0% unfinished, avg 85 turns)
+  vs solver table                        42.7%  (95% CI 42.3-43.2%, 40000 games, 0.1% unfinished, avg 119 turns)
+  [217.28 s of processor time, 36.728 s wall-clock]
+
+  vs the table:            43.6% and 42.7%. Target above 60%: MISSED. Below 50% with the whole interval, so the
+                           network is weaker than the table.
+  vs the casual heuristic: 55.0% and 55.0%. Target above 70%: MISSED. The table scores 63.9%.
+
+====================================================================================================================
+2. LOOK-AHEAD ON THE NETWORK AGAINST LOOK-AHEAD ON THE TABLE, 80 play-outs per move
+
+300 games, NOT the 1,500 that were asked for. One game took 22 s of wall-clock on 6 threads (the network is
+called at every step of every play-out), so 1,500 games would have taken about 9 hours of this shared laptop.
+The value network was named as the base policy before any match was played; PI was not tried here.
+
+$ caffeinate -i nice -n 10 palace eval --players 2 --net strategy/nn/2p-q.pnn --search 80 --opp-search 80 --games 300 --threads 6
+2 players, hero = network (Q network, best-scoring move) + 80-rollout search [strategy/nn/2p-q.pnn, 235009 weights, trained on 3103744 games]. Chance level is 50.0%.
+  vs solver table + 80-rollout search    20.3%  (95% CI 16.2-25.2%, 300 games, 23.3% unfinished, avg 301 turns)
+  [27117.67 s of processor time, 1:50:05.16 wall-clock]
+
+  Target above 55%: MISSED. Of the 300 games the look-ahead on the network won 61 (20.3%), 70 (23.3%) were
+  unfinished at the 400-action limit and the look-ahead on the table won the other 169 (56.3%). Even with every
+  unfinished game counted for the network it stays below 50%. (A first timing probe of 24 games with the same
+  command gave 20.8%, 16.7% unfinished, in 5 min 33 s.)
+
+====================================================================================================================
+3. THE NETWORK ALONE AGAINST THE TABLE WITH LOOK-AHEAD, 1,500 games
+
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-q.pnn --opp-search 80 --games 1500 --threads 6
+2 players, hero = network (Q network, best-scoring move) [strategy/nn/2p-q.pnn, 235009 weights, trained on 3103744 games]. Chance level is 50.0%.
+  vs solver table + 80-rollout search    46.9%  (95% CI 44.4-49.5%, 1500 games, 2.9% unfinished, avg 193 turns)
+  [782.20 s of processor time, 2:12.05 wall-clock]
+
+$ nice -n 10 palace eval --players 2 --net strategy/nn/2p-pi.pnn --opp-search 80 --games 1500 --threads 6
+2 players, hero = network (PI network, purify 0.1) [strategy/nn/2p-pi.pnn, 235009 weights, trained on 3103744 games]. Chance level is 50.0%.
+  vs solver table + 80-rollout search    48.1%  (95% CI 45.5-50.6%, 1500 games, 2.7% unfinished, avg 189 turns)
+  [836.16 s of processor time, 2:21.53 wall-clock]
+
+  The table alone wins 25.9% of this match (logs/eval-2p-search.txt); the networks, which lose to the table
+  alone, win 46.9% and 48.1% of it. The three players do not line up in one order. The look-ahead plays every
+  move out with the table's strategy in both seats, so it is planning against an opponent who answers as the
+  table would; the networks answer differently (more pick-ups, see below). This is evidence that the look-ahead
+  player's margin depends on its opponent playing like the table. It is not evidence that the networks are
+  strong. (A first probe of 60 games with the first command gave 65.0%, 52.4-75.8; the 1,500-game figure is the
+  one to use.)
+
+====================================================================================================================
+4. HOW THE NETWORKS PLAY: 3,000 games against the casual heuristic, the same deals for every player
+
+$ cargo run --release --example nndiag -- strategy/nn/2p-q.pnn strategy/nn/2p-pi.pnn
+casual heuristic       win 50.5%  72 actions/game  29.8 choices/game | of choices with a legal play: pick-up 0.0% (deck empty: 0.0%), special played though an ordinary card was playable 0.0%, ordinary but not the lowest 0.5% | 10s put face-up 100% of those dealt
+table                  win 64.6%  90 actions/game  37.2 choices/game | of choices with a legal play: pick-up 10.6% (deck empty: 1.0%), special played though an ordinary card was playable 11.2%, ordinary but not the lowest 3.7% | 10s put face-up 98% of those dealt
+2p-q.pnn               win 55.0%  90 actions/game  37.8 choices/game | of choices with a legal play: pick-up 16.4% (deck empty: 2.3%), special played though an ordinary card was playable 6.9%, ordinary but not the lowest 23.5% | 10s put face-up 98% of those dealt
+2p-pi.pnn              win 55.8%  85 actions/game  35.6 choices/game | of choices with a legal play: pick-up 15.9% (deck empty: 1.5%), special played though an ordinary card was playable 6.0%, ordinary but not the lowest 20.8% | 10s put face-up 97% of those dealt
+
+  Both networks pick the pile up more often than the table when they could play (16% against 10.6%; with the
+  deck empty, where FINDINGS.md prices a pick-up at 10 to 26 points, 2.3% and 1.5% against 1.0%) and play an
+  ordinary card that is not their lowest five to six times as often as the table (23.5% and 20.8% against 3.7%).
+
+====================================================================================================================
+SUMMARY
+  network alone vs table (40,000 games)                 Q 43.6% (43.1-44.1)   PI 42.7% (42.3-43.2)   target > 60%  missed
+  network alone vs casual heuristic (40,000)            Q 55.0% (54.5-55.5)   PI 55.0% (54.5-55.5)   target > 70%  missed
+  look-ahead on Q vs look-ahead on table (300, not 1,500)  20.3% (16.2-25.2), 23.3% unfinished       target > 55%  missed
+  network alone vs table + look-ahead (1,500)           Q 46.9% (44.4-49.5)   PI 48.1% (45.5-50.6)   no target
+The table stays the solver.

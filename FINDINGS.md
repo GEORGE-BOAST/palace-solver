@@ -223,6 +223,86 @@ imagines everything else is still out there). Two players, 1,500 games per match
   forgetful player is a harsh model (it forgets burned 10s too). The practical reading:
   track the 10s, 2s, 3s and aces that have gone, and what your opponent picked up.
 
+## Neural network (experimental)
+
+A first two-player network for the full game was trained on a laptop on 2026-12-25
+(stage 1a of [docs/neural-solver-design.md](docs/neural-solver-design.md)). **It is
+weaker than the strategy table and misses both targets. The table stays the solver.**
+Nothing in the web trainer uses the network. Raw output: `logs/nn-2p-train.txt` (every
+training run, the failed one included) and `logs/nn-2p-eval.txt` (the matches).
+
+What was trained: two networks of 235,009 weights each (0.47 MB per file), 3.1 million
+games in 111 minutes on 6 threads. `strategy/nn/2p-q.pnn` scores a position together
+with a move and plays the best-scoring move; `strategy/nn/2p-pi.pnn` is a second
+network trained to imitate the first one's choices over the whole run.
+
+Win rate of the finished networks over 40,000 games per match, 95% intervals in
+brackets, on deals not used in training:
+
+| Opponent | Value network (`2p-q`) | Averaged policy (`2p-pi`) | Strategy table, for comparison | Target |
+| --- | --- | --- | --- | --- |
+| random | 98.1% (98.0-98.2) | 96.0% (95.8-96.2) | 99.6% | |
+| lowest-card | 76.6% (76.2-77.1) | 75.5% (75.1-76.0) | 82.9% | |
+| casual heuristic | 55.0% (54.5-55.5) | 55.0% (54.5-55.5) | 63.9% | above 70%: **missed** |
+| strategy table | 43.6% (43.1-44.1) | 42.7% (42.3-43.2) | 50% | above 60%: **missed** |
+
+With look-ahead (80 play-outs per move), fewer games because these matches are slow:
+
+| Match | Win rate of the first-named | Games |
+| --- | --- | --- |
+| look-ahead on the value network vs look-ahead on the table | 20.3% (16.2-25.2), 23.3% unfinished; target above 55%: **missed** | 300 (1,500 were planned; one game takes 22 seconds) |
+| value network alone vs look-ahead on the table | 46.9% (44.4-49.5), 2.9% unfinished | 1,500 |
+| averaged policy alone vs look-ahead on the table | 48.1% (45.5-50.6), 2.7% unfinished | 1,500 |
+| strategy table alone vs look-ahead on the table (from the section on card counting) | 25.9% | 1,500 |
+
+What this shows:
+
+- **The method learns the full game, slowly.** The value network went from 44% against the
+  casual heuristic and 32% against the table early in the run to 55% and 44% at the end. Against the table
+  both networks were still gaining 2 to 4 points per million games over the last 1.5
+  million games when the time ran out; against the casual heuristic the averaged policy
+  had nearly flattened. Part of the late gain may come from the learning rate being
+  lowered towards the end of the run, so this is not a forecast for a longer run.
+- **Look-ahead does not rescue it.** Look-ahead built on the value network loses to
+  look-ahead built on the table: 20% of the games won, 56% lost, 23% not finished within
+  400 actions.
+- **It is clearly below the table.** The table was trained on 100 million games (50
+  minutes); the network saw 3.1 million and has to learn from win-or-lose results what
+  the table gets from its hand-made summary of the position. Asked 3,000 games' worth
+  of decisions against the casual heuristic, the value network picks the pile up in
+  16.4% of the spots where it could have played (the table: 10.6%) and plays an
+  ordinary card that is not its lowest in 23.5% (the table: 3.7%). Rule 2 of the short
+  version, the simplest one, is not yet learned reliably.
+- **The look-ahead player's 74% against the table does not carry over to an opponent
+  that plays differently.** The networks lose to the table alone, yet come within a few
+  points of even against the table with look-ahead, which the table itself loses to 3
+  to 1. The look-ahead imagines the opponent answering as the table would; against the
+  networks that picture is wrong. This is a finding about the look-ahead player (its
+  edge depends on knowing how the opponent plays), not evidence that the networks are
+  strong: every other row above says they are not.
+
+What this does not show, and what was changed along the way:
+
+- **It was not plain self-play.** With the planned settings the network got worse the
+  longer it played itself (18% against the casual heuristic after 700,000 games, down
+  from 38%): both sides took to hoarding cards and neither punished the other. That run
+  was stopped after 18 minutes. The run reported here has the casual heuristic sitting
+  in one seat in half of the games and a five times lower learning rate. The casual
+  heuristic is therefore an opponent the network trained against; the table and the
+  look-ahead player were never seen in training.
+- **One run, one seed, settings chosen after two short pilots.** There is no repeat, so
+  the run-to-run spread is unknown; the intervals above cover the luck of the deal in
+  the matches only.
+- **Nothing about how exploitable the network is.** In the 8-card mini-game the same
+  code reaches 0.0006 against an exact best response (last section). For the 52-card
+  game no such check exists, and a network that hoards more than the table is unlikely
+  to be hard to exploit.
+- **Whether more games would get there.** At the last measured rate the table is
+  another 1.5 to 3.5 million games away, about one to two more hours of this laptop;
+  whether the rise continues that far is untested. The design note's larger runs on
+  rented machines were not made (no cloud resources were used).
+- **Three and four players:** no network was trained.
+
 ## What is proven and what is only measured
 
 **Proven (exactly computed):** only for the 8-card mini-game (`logs/exact.txt`).
@@ -234,7 +314,8 @@ imagines everything else is still out there). Two players, 1,500 games per match
   value-table version) from an exact best response.
 - A neural network trained by self-play alone (no table, no hand-made summary of the
   position; `logs/nn-mini.txt`) reaches 0.0006, and 0.0006 and 0.0032 in two repeats.
-  No network has been trained for the 52-card game yet.
+  For the 52-card game a first network exists and is weaker than the table (section
+  "Neural network (experimental)" above).
 - In that mini-game the casual heuristic can be exploited for 0.107 game points
   (5.4 points of win chance) and a table trained with the coarse abstraction for 0.083
   (4.1 points). So the abstraction used for the real game is known to leave real money

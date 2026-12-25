@@ -117,9 +117,21 @@ dependencies either.
 # the same method with a lookup table in place of the network (no approximation), one minute
 ./target/release/palace nn-feat
 
-# two players, four hours, then matches against the baselines and the table
+# two players, four hours of plain self-play, then matches against the baselines and the table
 ./target/release/palace nn-train --rules house --players 2 --hours 4 --threads 6
 ./target/release/palace eval --players 2 --net strategy/nn/2p-q.pnn --games 40000 --threads 6
+
+# the run behind the committed two-player networks (not plain self-play: the casual
+# heuristic plays one seat in half of the games)
+./target/release/palace nn-train --rules house --players 2 --secs 6600 --threads 6 --seed 1 \
+    --warm-games 100000 --vs-heuristic 0.5 --lr 2e-4 --lr-end 2e-5 --eval-every 100000
+
+# look-ahead on the network against look-ahead on the table; the network alone against it
+./target/release/palace eval --players 2 --net strategy/nn/2p-q.pnn --search 80 --opp-search 80 --games 300
+./target/release/palace eval --players 2 --net strategy/nn/2p-q.pnn --opp-search 80 --games 1500
+
+# how a network plays: pick-up and lowest-card habits beside the table's
+cargo run --release --example nndiag -- strategy/nn/2p-q.pnn strategy/nn/2p-pi.pnn
 
 # carry on from the last checkpoint with a larger budget
 ./target/release/palace nn-train --resume strategy/nn/2p --hours 8
@@ -137,7 +149,18 @@ seeds gave 0.0006 and 0.0032. For scale: exact CFR+ 0.0005, the coarse table 0.0
 casual heuristic 0.107. The curve is in `logs/nn-mini.txt`, the networks of all three
 runs are in `strategy/nn/tiny-*.pnn`, and `palace nn-exact` re-checks any of them in a
 second. This proves the method on a game small enough to check exactly; it is not a
-claim about the 52-card game, where no network has been trained yet.
+claim about the 52-card game.
+
+**Two-player result (full game): weaker than the table.** A first network trained for
+111 minutes on a laptop (3.1 million games) wins 55.0% against the casual heuristic
+(the table: 63.9%; target above 70%) and 43.6% against the table (target above 60%)
+over 40,000 games each. Both targets are missed and the table stays the solver. Plain
+self-play with the planned settings got worse instead of better and was stopped; the
+committed networks (`strategy/nn/2p-q.pnn`, `2p-pi.pnn`) come from a run in which the
+casual heuristic plays one seat in half of the games. The curve was still rising
+against the table when the time ran out. Details and limits: the section "Neural
+network (experimental)" of [FINDINGS.md](FINDINGS.md), `logs/nn-2p-train.txt` and
+`logs/nn-2p-eval.txt`.
 
 ## What is proven and what is not
 

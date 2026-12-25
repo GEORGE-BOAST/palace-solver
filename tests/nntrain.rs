@@ -374,6 +374,87 @@ fn self_play_results_go_to_the_seat_that_moved() {
     }
 }
 
+/// `--vs-heuristic` / `--vs-table`: a guest player in one seat. With no guests the
+/// round is `play_round` to the last record; with a guest in every game only the
+/// network's seat is recorded, each record is what that seat saw with the result for
+/// that seat, and the guest's moves are the guest's own.
+#[test]
+fn guest_games_record_only_the_networks_decisions() {
+    let _g = lock();
+    use palace::policy::{heuristic_action, HeuristicP};
+    let ru = Rules::house(2);
+    let q = Net::new(KIND_Q, &ru, &[32, 32], &[16], 81);
+    let a = play_round(&ru, Some(&q), 30, 9, 2, 0.2, 0.3, 3);
+    let b = play_round_vs(&ru, Some(&q), 30, 9, 2, 0.2, 0.3, 3, &[]);
+    assert!(a.steps.len() == b.steps.len() && a.plies == b.plies);
+    assert!(a.steps.iter().zip(&b.steps).all(|(x, y)| x.obs == y.obs && x.taken == y.taken && x.ret == y.ret));
+    // the choice of guest games does not depend on the thread count, and a share of
+    // one half gives some games of each kind
+    let h1 = play_round_vs(&ru, Some(&q), 60, 9, 2, 0.2, 0.3, 1, &[(0.5, &HeuristicP)]);
+    let h6 = play_round_vs(&ru, Some(&q), 60, 9, 2, 0.2, 0.3, 6, &[(0.5, &HeuristicP)]);
+    assert!(h1.steps.len() == h6.steps.len() && h1.plies == h6.plies);
+    let all = play_round_vs(&ru, Some(&q), 60, 9, 2, 0.2, 0.3, 1, &[(1.0, &HeuristicP)]);
+    let none = play_round_vs(&ru, Some(&q), 60, 9, 2, 0.2, 0.3, 1, &[]);
+    assert!(h1.plies != all.plies && h1.plies != none.plies, "a share of one half behaved like all or none");
+
+    // one game at a time, played a second time by the test. The recorded seat is an
+    // untrained network in the first half (it loses every game) and the warm-start
+    // player in the second (it wins some), so both results are seen.
+    let (eps, eps_setup) = (0.2f32, 0.3f32);
+    let (mut wins, mut losses, mut guest_moves) = (0, 0, 0);
+    for g in 0..160u64 {
+        let net = if g < 80 { Some(&q) } else { None };
+        let seat = (g % 2) as usize;
+        let seed = 3000 + 13 * g;
+        let mut steps = Vec::new();
+        let (plies, winner) = play_one_vs(&ru, net, eps, eps_setup, &mut Rng::new(seed), &mut steps, Some((&HeuristicP, seat)));
+        let mut rng = Rng::new(seed);
+        let mut s = State::new(&ru, &mut rng);
+        let mut m = Moves::new();
+        let mut k = 0;
+        while !s.is_over() {
+            s.legal(&ru, &mut m);
+            if m.n == 1 {
+                s.apply(&ru, m.a[0], &mut rng);
+                continue;
+            }
+            let me = s.turn as usize;
+            if me == seat {
+                // the guest: no record, no exploration, no random numbers
+                guest_moves += 1;
+                let a = heuristic_action(&ru, &s);
+                s.apply(&ru, a, &mut rng);
+                continue;
+            }
+            let st = &steps[k];
+            k += 1;
+            assert!(st.obs == Obs::from_state(&ru, &s, me), "the record is not what the network's seat saw");
+            if rng.f32() < (if net.is_none() { 0.25 } else if s.stage == SETUP { eps_setup } else { eps }) {
+                rng.below(m.n as u32);
+            }
+            s.apply(&ru, m.a[st.taken as usize], &mut rng);
+        }
+        assert_eq!((k, s.ply, s.winner), (steps.len(), plies, winner), "the second playing took another course");
+        let want = if winner < 0 { 0.0 } else if winner as usize == seat { -1.0 } else { 1.0 };
+        assert!(steps.iter().all(|st| st.ret == want), "a record holds the guest's result");
+        if want > 0.0 {
+            wins += 1;
+        } else if want < 0.0 {
+            losses += 1;
+        }
+    }
+    println!("160 games against the casual heuristic: network seat won {}, lost {}; {} guest decisions left unrecorded", wins, losses, guest_moves);
+    assert!(wins > 0 && losses > 0 && guest_moves > 0);
+
+    // the settings: shares are checked, kept across a resume file, and refused in the mini-game
+    assert!(Cfg::from_args(&args("--rules house --secs 5 --vs-heuristic 0.7 --vs-table 0.4")).is_err());
+    assert!(Cfg::from_args(&args("--rules tiny --vs-heuristic 0.5")).is_err());
+    let c = Cfg::from_args(&args("--rules house --secs 5 --vs-heuristic 0.5")).unwrap();
+    assert!(c.vs_heuristic == 0.5 && c.vs_table == 0.0);
+    let d = Cfg::from_args(&args("--rules house --secs 5")).unwrap();
+    assert!(d.vs_heuristic == 0.0 && d.vs_table == 0.0, "plain self-play must stay the default");
+}
+
 fn args(s: &str) -> Vec<String> {
     s.split_whitespace().map(|x| x.to_string()).collect()
 }

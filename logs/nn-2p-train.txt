@@ -1,0 +1,252 @@
+Stage 1a: training a two-player network for the full game (Rules::house(2)), 2026-12-25.
+8 GB Apple M1 (4 performance + 2 efficiency cores) shared with other work; every run on 6 threads at nice -n 10,
+one at a time. This file holds every training run that was made, in the order they were made, the failed one
+included. The matches on the finished networks are in logs/nn-2p-eval.txt.
+
+BUDGET. 150 minutes of training wall-clock were allowed in total. Used: 8,383 s = 139.7 minutes
+  1. test run                              118 s   (settings check, not a result)
+  2. run 1, the spec's settings          1,095 s   stopped by hand: the curve was falling
+  3. pilot A, warm start only              154 s
+  4. pilot C, lower learning rate          365 s
+  5. run 2, the run that was kept        6,651 s   -> strategy/nn/2p-q.pnn, strategy/nn/2p-pi.pnn
+The times are the "real" line of /usr/bin/time and include the 4,000-game matches of the learning curve.
+
+HOW TO READ A CURVE LINE. Every 100,000 games (40,000 in the pilots) the two networks as they stand play 4,000
+games each against the casual heuristic and against the strategy table (strategy/blueprint-2p.bin, purify 0.1),
+with the 95% interval in brackets. "greedy Q" is the value network playing its best-scoring move; "PI purify 0.1"
+is the averaged policy network. Match seeds 101 to 104 are the same at every reading and are not used by
+training or by the final matches. One reading is good to about +/- 1.5 points. The table itself scores 63.9%
+against the casual heuristic and, by definition, 50% against itself.
+
+WHAT HAPPENED, IN SHORT.
+- Run 1 used the settings of docs/neural-solver-spec.md section 5.1 unchanged. After the warm start the greedy
+  network was already below the casual heuristic (38% then 27%), and self-play made it worse: 18.0% against the
+  casual heuristic and 13.7% against the table after 700,000 games, still falling, with games getting longer
+  (158 actions, 8.6% drawn). It was stopped after 18 minutes. The checkpoint at 430,000 games picked the pile
+  up in 32% of the decisions where it could have played a card (16% with the deck empty), against 10.6% (1.0%)
+  for the table: two networks that both hoard do not punish each other for it.
+- Pilot A asked a narrower question: trained only on games of the casual heuristic with 25% random moves, does
+  the best-scoring move at least beat that heuristic? No: 43.6% after 168,000 games, with the learning rate
+  falling to 1e-4. So the value network cannot yet rank moves that differ by a few points of win chance from
+  win/loss results alone; that needs far more games than this budget holds.
+- Pilot C: a constant learning rate of 2e-4 instead of 1e-3. The greedy network held 41-46% against the casual
+  heuristic through its first 63,000 self-play games instead of falling, but the games grew long again (216
+  actions, 17.8% drawn at the end).
+- Run 2 kept the lower learning rate (2e-4 falling to 2e-5), a warm start of 100,000 games, and added one
+  change to the method: in half of the games one seat is played by the casual heuristic (--vs-heuristic 0.5,
+  new in this commit), so that hoarding is punished by an opponent that goes out. THIS IS NOT PLAIN SELF-PLAY.
+  The strategy table was never an opponent in training. Two pilots and a failed run preceded this choice, so
+  it is one hand-picked setting, not a tuned one, and it was picked after looking at short curves.
+  Result: slow, steady rise; see the end of this file.
+
+Programs: runs 1, pilot A and pilot C were made with the code of commit 055f852 plus the PI reading on the curve
+line; the test run likewise; run 2 with the code of this commit. "palace" below is ./target/release/palace.
+
+====================================================================================================================
+1. TEST RUN (75 s, warm start cut to 6,000 games; only to see that the full-game path and the log lines work)
+$ /usr/bin/time -l nice -n 10 palace nn-train --rules house --players 2 --secs 75 --threads 6 --seed 1 --warm-games 6000 --eval-every 4000 --log-secs 15 --out target/nn-2p/smoke
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 1
+budget: unlimited games, 75 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 6000 games
+      4096 games       3 s     1534 games/s  Q loss 0.8699  PI loss NaN  eps 0.049/0.147  lr 9.70e-4  95.9 actions/game  0.0% drawn  ring 342424/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+      4096 games  4000 games each: greedy Q vs casual heuristic 27.7% (26.3-29.1), vs table 18.3% (17.1-19.5); PI purify 0.1 vs casual heuristic 0.3% (0.2-0.5), vs table 0.3% (0.2-0.5)
+      8192 games      12 s      638 games/s  Q loss 0.8384  PI loss 1.4593  eps 0.044/0.136  lr 8.72e-4  155.2 actions/game  4.4% drawn  ring 908387/1000000  reservoir 394303/2000000
+      8192 games  4000 games each: greedy Q vs casual heuristic 28.4% (27.1-29.9), vs table 18.7% (17.5-19.9); PI purify 0.1 vs casual heuristic 27.5% (26.1-28.9), vs table 17.4% (16.3-18.7)
+     12032 games      26 s      310 games/s  Q loss 0.6654  PI loss 1.3440  eps 0.037/0.116  lr 6.97e-4  256.1 actions/game  22.1% drawn  ring 1000000/1000000  reservoir 1291263/2000000
+     12032 games  4000 games each: greedy Q vs casual heuristic 25.9% (24.6-27.3), vs table 17.8% (16.6-19.0); PI purify 0.1 vs casual heuristic 35.8% (34.3-37.2), vs table 22.2% (20.9-23.5)
+     15616 games      44 s      232 games/s  Q loss 0.3961  PI loss 1.3212  eps 0.027/0.092  lr 4.81e-4  302.1 actions/game  43.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+     16128 games      47 s      211 games/s  Q loss 0.3125  PI loss 1.3496  eps 0.026/0.089  lr 4.53e-4  315.7 actions/game  51.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+     16128 games  4000 games each: greedy Q vs casual heuristic 29.1% (27.7-30.5), vs table 19.2% (18.1-20.5); PI purify 0.1 vs casual heuristic 33.9% (32.5-35.4), vs table 22.9% (21.6-24.3)
+     19456 games      65 s      222 games/s  Q loss 0.3213  PI loss 1.3868  eps 0.016/0.065  lr 2.34e-4  295.6 actions/game  41.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+     20224 games      68 s      221 games/s  Q loss 0.3401  PI loss 1.4230  eps 0.014/0.060  lr 1.94e-4  287.4 actions/game  37.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+     20224 games  4000 games each: greedy Q vs casual heuristic 25.4% (24.1-26.8), vs table 17.2% (16.0-18.4); PI purify 0.1 vs casual heuristic 31.9% (30.5-33.4), vs table 21.6% (20.3-22.9)
+3000 final PI steps on 2000000 stored records: mean loss 1.3975
+done: 20992 games in total, 20992 this session in 114 s (184 games/s; playing 11 s, learning 88 s). Saved target/nn-2p/smoke-q.pnn and target/nn-2p/smoke-pi.pnn.
+final (half-precision files)  4000 games each: greedy Q vs casual heuristic 23.4% (22.1-24.7), vs table 15.0% (13.9-16.1); PI purify 0.1 vs casual heuristic 33.9% (32.4-35.4), vs table 23.2% (22.0-24.6)
+resident memory at exit: 211 MB
+      117.68 real       606.10 user         6.67 sys
+           404668416  maximum resident set size
+           411288320  peak memory footprint
+
+====================================================================================================================
+2. RUN 1: the spec's settings unchanged (plain self-play, learning rate 1e-3 falling to 1e-4, warm start 200,000
+   games). Planned for 8,520 s; stopped by hand (kill) at 1,095 s because the curve was falling.
+$ caffeinate -i /usr/bin/time -l nice -n 10 palace nn-train --rules house --players 2 --secs 8520 --threads 6 --seed 1 --eval-every 100000 --log-secs 300 --out strategy/nn/2p
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 1
+budget: unlimited games, 8520 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 200000 games
+    100096 games      78 s     1283 games/s  Q loss 0.8680  PI loss NaN  eps 0.050/0.149  lr 9.92e-4  96.4 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+    100096 games  4000 games each: greedy Q vs casual heuristic 38.4% (36.9-39.9), vs table 27.9% (26.5-29.3); PI purify 0.1 vs casual heuristic 0.5% (0.4-0.8), vs table 0.1% (0.0-0.2)
+    200192 games     162 s     1244 games/s  Q loss 0.8273  PI loss NaN  eps 0.049/0.148  lr 9.83e-4  96.4 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+    200192 games  4000 games each: greedy Q vs casual heuristic 26.9% (25.5-28.3), vs table 19.6% (18.4-20.9); PI purify 0.1 vs casual heuristic 0.3% (0.2-0.6), vs table 0.4% (0.2-0.6)
+    300032 games     377 s      472 games/s  Q loss 0.4962  PI loss 1.3244  eps 0.048/0.146  lr 9.60e-4  146.1 actions/game  3.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    300032 games  4000 games each: greedy Q vs casual heuristic 27.9% (26.5-29.3), vs table 19.8% (18.6-21.1); PI purify 0.1 vs casual heuristic 36.6% (35.1-38.1), vs table 25.4% (24.1-26.8)
+    400128 games     545 s      605 games/s  Q loss 0.3431  PI loss 1.1696  eps 0.047/0.144  lr 9.42e-4  120.9 actions/game  2.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    400128 games  4000 games each: greedy Q vs casual heuristic 20.6% (19.4-21.9), vs table 16.9% (15.8-18.1); PI purify 0.1 vs casual heuristic 24.1% (22.8-25.5), vs table 18.4% (17.2-19.6)
+    500224 games     709 s      619 games/s  Q loss 0.2873  PI loss 1.0979  eps 0.047/0.142  lr 9.25e-4  126.7 actions/game  3.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    500224 games  4000 games each: greedy Q vs casual heuristic 23.4% (22.1-24.7), vs table 19.1% (17.9-20.3); PI purify 0.1 vs casual heuristic 22.1% (20.9-23.4), vs table 17.1% (16.0-18.3)
+    600064 games     873 s      618 games/s  Q loss 0.2354  PI loss 1.0964  eps 0.046/0.140  lr 9.08e-4  132.8 actions/game  4.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    600064 games  4000 games each: greedy Q vs casual heuristic 20.2% (19.0-21.4), vs table 14.8% (13.7-15.9); PI purify 0.1 vs casual heuristic 17.6% (16.5-18.8), vs table 14.4% (13.4-15.5)
+    700160 games    1058 s      547 games/s  Q loss 0.2364  PI loss 1.1482  eps 0.045/0.138  lr 8.88e-4  158.0 actions/game  8.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    700160 games  4000 games each: greedy Q vs casual heuristic 18.0% (16.8-19.2), vs table 13.7% (12.6-14.8); PI purify 0.1 vs casual heuristic 15.0% (13.9-16.1), vs table 14.3% (13.3-15.5)
+time: command terminated abnormally
+     1095.33 real      5415.33 user        73.58 sys
+           400343040  maximum resident set size
+           405291728  peak memory footprint
+
+The last checkpoint of run 1 (430,080 games), 2,000 games per match on 1 thread while the run went on:
+$ palace eval --net strategy/nn/2p.q.ckpt --games 2000 --threads 1
+2 players, hero = network (Q network, best-scoring move) [strategy/nn/2p.q.ckpt, 235009 weights, trained on 430080 games]. Chance level is 50.0%.
+  vs random                              85.0%  (95% CI 83.3-86.5%, 2000 games, 2.8% unfinished, avg 144 turns)
+  vs lowest-card                         51.2%  (95% CI 49.1-53.4%, 2000 games, 2.4% unfinished, avg 98 turns)
+  vs casual-heuristic                    22.6%  (95% CI 20.8-24.5%, 2000 games, 0.8% unfinished, avg 93 turns)
+  vs solver table                        15.8%  (95% CI 14.3-17.5%, 2000 games, 0.9% unfinished, avg 112 turns)
+Its habits over 3,000 games against the casual heuristic (cargo run --release --example nndiag -- FILES; the
+first two lines are the reference players):
+casual heuristic       win 50.5%  72 actions/game  29.8 choices/game | of choices with a legal play: pick-up 0.0% (deck empty: 0.0%), special played though an ordinary card was playable 0.0%, ordinary but not the lowest 0.5% | 10s put face-up 100% of those dealt
+table                  win 64.6%  90 actions/game  37.2 choices/game | of choices with a legal play: pick-up 10.6% (deck empty: 1.0%), special played though an ordinary card was playable 11.2%, ordinary but not the lowest 3.7% | 10s put face-up 98% of those dealt
+2p.q.ckpt              win 21.9%  94 actions/game  41.8 choices/game | of choices with a legal play: pick-up 31.9% (deck empty: 16.2%), special played though an ordinary card was playable 3.5%, ordinary but not the lowest 27.4% | 10s put face-up 95% of those dealt
+2p.pi.ckpt             win 22.9%  88 actions/game  39.3 choices/game | of choices with a legal play: pick-up 40.5% (deck empty: 18.5%), special played though an ordinary card was playable 4.7%, ordinary but not the lowest 19.5% | 10s put face-up 93% of those dealt
+(The checkpoint files of run 1 were not kept in the repository; these lines cannot be re-made from a clone.)
+
+====================================================================================================================
+3. PILOT A: warm start only (every game is the casual heuristic with 25% random moves; no self-play, so PI gets
+   no data and its column is meaningless). Learning rate 1e-3 falling to 1e-4 within the 150 s.
+$ /usr/bin/time -l nice -n 10 palace nn-train --rules house --players 2 --secs 150 --threads 6 --seed 1 --warm-games 100000000 --final-pi-steps 0 --eval-every 40000 --log-secs 0 --out target/nn-2p/pilotA
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 1
+budget: unlimited games, 150 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 100000000 games
+     40192 games      29 s     1381 games/s  Q loss 0.8721  PI loss NaN  eps 0.042/0.131  lr 8.27e-4  96.3 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+     40192 games  4000 games each: greedy Q vs casual heuristic 39.7% (38.2-41.2), vs table 27.8% (26.4-29.2); PI purify 0.1 vs casual heuristic 0.4% (0.3-0.7), vs table 0.4% (0.2-0.6)
+     80128 games      64 s     1271 games/s  Q loss 0.8735  PI loss NaN  eps 0.033/0.108  lr 6.19e-4  96.5 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+     80128 games  4000 games each: greedy Q vs casual heuristic 32.3% (30.9-33.8), vs table 23.6% (22.3-24.9); PI purify 0.1 vs casual heuristic 0.3% (0.2-0.5), vs table 0.4% (0.2-0.6)
+    120064 games     101 s     1197 games/s  Q loss 0.8698  PI loss NaN  eps 0.023/0.083  lr 3.98e-4  96.3 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+    120064 games  4000 games each: greedy Q vs casual heuristic 40.0% (38.4-41.5), vs table 29.0% (27.6-30.5); PI purify 0.1 vs casual heuristic 0.3% (0.2-0.6), vs table 0.2% (0.1-0.4)
+    160000 games     139 s     1141 games/s  Q loss 0.8722  PI loss NaN  eps 0.013/0.057  lr 1.67e-4  96.2 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+    160000 games  4000 games each: greedy Q vs casual heuristic 43.0% (41.5-44.6), vs table 30.0% (28.6-31.5); PI purify 0.1 vs casual heuristic 0.5% (0.3-0.8), vs table 0.3% (0.2-0.5)
+done: 167936 games in total, 167936 this session in 150 s (1119 games/s; playing 1 s, learning 135 s). Saved target/nn-2p/pilotA-q.pnn and target/nn-2p/pilotA-pi.pnn.
+final (half-precision files)  4000 games each: greedy Q vs casual heuristic 43.6% (42.1-45.2), vs table 32.5% (31.1-34.0); PI purify 0.1 vs casual heuristic 0.4% (0.2-0.6), vs table 0.2% (0.1-0.4)
+resident memory at exit: 132 MB
+      153.79 real       763.42 user         9.66 sys
+           155009024  maximum resident set size
+           156189200  peak memory footprint
+Habits of the result (as above):
+pilotA-q.pnn           win 45.4%  100 actions/game  41.4 choices/game | of choices with a legal play: pick-up 15.6% (deck empty: 2.0%), special played though an ordinary card was playable 6.2%, ordinary but not the lowest 33.2% | 10s put face-up 100% of those dealt
+
+====================================================================================================================
+4. PILOT C: plain self-play with a constant learning rate of 2e-4, warm start 100,000 games, 360 s. (The
+   exploration rates fall over the 360 s as they would over a whole run, so its last readings are at lower
+   exploration than the same game count of a long run.)
+$ /usr/bin/time -l nice -n 10 palace nn-train --rules house --players 2 --secs 360 --threads 6 --seed 1 --warm-games 100000 --lr 2e-4 --lr-end 2e-4 --final-pi-steps 0 --eval-every 40000 --log-secs 0 --out target/nn-2p/pilotC
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 1
+budget: unlimited games, 360 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 100000 games
+     40192 games      35 s     1159 games/s  Q loss 0.8918  PI loss NaN  eps 0.046/0.140  lr 2.00e-4  96.3 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+     40192 games  4000 games each: greedy Q vs casual heuristic 39.0% (37.5-40.5), vs table 27.2% (25.8-28.5); PI purify 0.1 vs casual heuristic 0.4% (0.2-0.6), vs table 0.2% (0.1-0.5)
+     80128 games      81 s      926 games/s  Q loss 0.8881  PI loss NaN  eps 0.041/0.127  lr 2.00e-4  96.5 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+     80128 games  4000 games each: greedy Q vs casual heuristic 33.9% (32.5-35.4), vs table 24.9% (23.6-26.2); PI purify 0.1 vs casual heuristic 0.2% (0.1-0.4), vs table 0.2% (0.1-0.4)
+    120064 games     169 s      474 games/s  Q loss 0.8513  PI loss 1.2979  eps 0.031/0.103  lr 2.00e-4  132.1 actions/game  1.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    120064 games  4000 games each: greedy Q vs casual heuristic 46.1% (44.5-47.6), vs table 34.4% (33.0-35.9); PI purify 0.1 vs casual heuristic 44.5% (42.9-46.0), vs table 30.0% (28.6-31.5)
+    160000 games     341 s      238 games/s  Q loss 0.5716  PI loss 1.2684  eps 0.012/0.056  lr 2.00e-4  216.2 actions/game  17.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    160000 games  4000 games each: greedy Q vs casual heuristic 43.2% (41.6-44.7), vs table 30.7% (29.3-32.2); PI purify 0.1 vs casual heuristic 45.4% (43.8-46.9), vs table 32.7% (31.2-34.1)
+done: 163072 games in total, 163072 this session in 361 s (452 games/s; playing 49 s, learning 296 s). Saved target/nn-2p/pilotC-q.pnn and target/nn-2p/pilotC-pi.pnn.
+final (half-precision files)  4000 games each: greedy Q vs casual heuristic 40.7% (39.2-42.2), vs table 31.6% (30.2-33.1); PI purify 0.1 vs casual heuristic 42.4% (40.9-44.0), vs table 31.1% (29.7-32.6)
+resident memory at exit: 371 MB
+      365.12 real      1848.03 user        22.10 sys
+           408731648  maximum resident set size
+           412320512  peak memory footprint
+
+====================================================================================================================
+5. RUN 2, the run that was kept: 6,600 s. Differences from the spec's settings: --vs-heuristic 0.5 (not plain
+   self-play), learning rate 2e-4 falling to 2e-5 (spec: 1e-3 to 1e-4), warm start 100,000 games (spec: 200,000).
+$ caffeinate -i /usr/bin/time -l nice -n 10 palace nn-train --rules house --players 2 --secs 6600 --threads 6 --seed 1 --warm-games 100000 --vs-heuristic 0.5 --lr 2e-4 --lr-end 2e-5 --eval-every 100000 --log-secs 300 --out strategy/nn/2p
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 1
+budget: unlimited games, 6600 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 100000 games
+NOT plain self-play: after the warm start one seat is played by the casual heuristic in 50% of the games and by the strategy table in 0%; only the network's own decisions are recorded
+    100096 games      86 s     1170 games/s  Q loss 0.8891  PI loss NaN  eps 0.049/0.149  lr 1.98e-4  96.4 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 0/2000000  (warm start: casual heuristic with 25% random moves)
+    100096 games  4000 games each: greedy Q vs casual heuristic 34.5% (33.0-36.0), vs table 28.1% (26.7-29.5); PI purify 0.1 vs casual heuristic 0.5% (0.3-0.8), vs table 0.2% (0.1-0.4)
+    200192 games     347 s      388 games/s  Q loss 0.6559  PI loss 1.3021  eps 0.048/0.145  lr 1.91e-4  160.7 actions/game  8.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    200192 games  4000 games each: greedy Q vs casual heuristic 41.3% (39.8-42.9), vs table 31.2% (29.8-32.6); PI purify 0.1 vs casual heuristic 50.1% (48.6-51.7), vs table 35.7% (34.2-37.2)
+    300032 games     651 s      332 games/s  Q loss 0.5455  PI loss 1.3798  eps 0.046/0.140  lr 1.82e-4  172.2 actions/game  11.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    300032 games  4000 games each: greedy Q vs casual heuristic 42.2% (40.7-43.8), vs table 29.2% (27.8-30.6); PI purify 0.1 vs casual heuristic 49.3% (47.8-50.8), vs table 34.5% (33.0-36.0)
+    400128 games     918 s      380 games/s  Q loss 0.6563  PI loss 1.3799  eps 0.044/0.136  lr 1.75e-4  150.1 actions/game  6.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    400128 games  4000 games each: greedy Q vs casual heuristic 42.9% (41.3-44.4), vs table 29.3% (28.0-30.8); PI purify 0.1 vs casual heuristic 47.5% (45.9-49.0), vs table 37.6% (36.2-39.2)
+    500224 games    1145 s      449 games/s  Q loss 0.6671  PI loss 1.3540  eps 0.043/0.133  lr 1.69e-4  132.7 actions/game  4.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    500224 games  4000 games each: greedy Q vs casual heuristic 44.6% (43.1-46.2), vs table 33.0% (31.5-34.4); PI purify 0.1 vs casual heuristic 51.4% (49.9-53.0), vs table 35.4% (34.0-36.9)
+    600064 games    1379 s      434 games/s  Q loss 0.6866  PI loss 1.3260  eps 0.042/0.129  lr 1.62e-4  129.7 actions/game  4.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    600064 games  4000 games each: greedy Q vs casual heuristic 49.4% (47.8-50.9), vs table 37.4% (35.9-38.9); PI purify 0.1 vs casual heuristic 50.2% (48.7-51.8), vs table 36.8% (35.3-38.3)
+    700160 games    1655 s      366 games/s  Q loss 0.6614  PI loss 1.3070  eps 0.040/0.125  lr 1.55e-4  136.5 actions/game  5.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    700160 games  4000 games each: greedy Q vs casual heuristic 45.2% (43.7-46.8), vs table 33.3% (31.9-34.8); PI purify 0.1 vs casual heuristic 49.5% (48.0-51.1), vs table 37.1% (35.7-38.7)
+    786432 games    1960 s      287 games/s  Q loss 0.6065  PI loss 1.3122  eps 0.038/0.120  lr 1.47e-4  148.7 actions/game  7.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    800000 games    2003 s      317 games/s  Q loss 0.6964  PI loss 1.3141  eps 0.038/0.120  lr 1.45e-4  135.9 actions/game  4.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    800000 games  4000 games each: greedy Q vs casual heuristic 46.3% (44.7-47.8), vs table 33.5% (32.0-35.0); PI purify 0.1 vs casual heuristic 49.0% (47.4-50.5), vs table 37.6% (36.2-39.2)
+    900096 games    2277 s      372 games/s  Q loss 0.7542  PI loss 1.2994  eps 0.036/0.116  lr 1.38e-4  118.4 actions/game  2.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    900096 games  4000 games each: greedy Q vs casual heuristic 47.9% (46.4-49.5), vs table 35.1% (33.7-36.6); PI purify 0.1 vs casual heuristic 50.0% (48.4-51.5), vs table 38.7% (37.2-40.2)
+   1000192 games    2565 s      353 games/s  Q loss 0.7027  PI loss 1.2778  eps 0.034/0.111  lr 1.30e-4  127.6 actions/game  3.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1000192 games  4000 games each: greedy Q vs casual heuristic 46.4% (44.9-47.9), vs table 33.4% (32.0-34.9); PI purify 0.1 vs casual heuristic 50.8% (49.3-52.4), vs table 36.5% (35.0-38.0)
+   1100032 games    2770 s      496 games/s  Q loss 0.7451  PI loss 1.2626  eps 0.033/0.108  lr 1.24e-4  116.0 actions/game  2.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1100032 games  4000 games each: greedy Q vs casual heuristic 49.9% (48.3-51.4), vs table 37.5% (36.0-39.0); PI purify 0.1 vs casual heuristic 50.9% (49.4-52.5), vs table 38.1% (36.6-39.6)
+   1200128 games    2973 s      504 games/s  Q loss 0.7351  PI loss 1.2445  eps 0.032/0.105  lr 1.19e-4  122.9 actions/game  3.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1200128 games  4000 games each: greedy Q vs casual heuristic 49.0% (47.4-50.5), vs table 37.1% (35.6-38.6); PI purify 0.1 vs casual heuristic 51.8% (50.2-53.3), vs table 37.9% (36.4-39.4)
+   1300224 games    3147 s      587 games/s  Q loss 0.7812  PI loss 1.2307  eps 0.031/0.102  lr 1.14e-4  112.7 actions/game  1.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1300224 games  4000 games each: greedy Q vs casual heuristic 50.3% (48.8-51.9), vs table 37.4% (35.9-38.9); PI purify 0.1 vs casual heuristic 52.8% (51.3-54.4), vs table 39.7% (38.2-41.3)
+   1400064 games    3361 s      473 games/s  Q loss 0.6838  PI loss 1.2233  eps 0.030/0.099  lr 1.08e-4  137.6 actions/game  5.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1400064 games  4000 games each: greedy Q vs casual heuristic 51.1% (49.6-52.7), vs table 38.0% (36.5-39.5); PI purify 0.1 vs casual heuristic 53.2% (51.7-54.7), vs table 40.6% (39.1-42.2)
+   1500160 games    3565 s      498 games/s  Q loss 0.7134  PI loss 1.2237  eps 0.028/0.096  lr 1.03e-4  129.9 actions/game  4.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1500160 games  4000 games each: greedy Q vs casual heuristic 51.7% (50.2-53.3), vs table 38.4% (36.9-39.9); PI purify 0.1 vs casual heuristic 51.3% (49.8-52.9), vs table 39.3% (37.8-40.8)
+   1600000 games    3729 s      619 games/s  Q loss 0.8129  PI loss 1.2070  eps 0.027/0.094  lr 9.83e-5  111.4 actions/game  1.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1600000 games  4000 games each: greedy Q vs casual heuristic 50.7% (49.2-52.3), vs table 37.1% (35.6-38.6); PI purify 0.1 vs casual heuristic 51.9% (50.3-53.4), vs table 40.1% (38.6-41.6)
+   1700096 games    3887 s      647 games/s  Q loss 0.8079  PI loss 1.1907  eps 0.026/0.091  lr 9.40e-5  108.1 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1700096 games  4000 games each: greedy Q vs casual heuristic 55.4% (53.8-56.9), vs table 39.8% (38.3-41.3); PI purify 0.1 vs casual heuristic 54.2% (52.7-55.8), vs table 40.7% (39.2-42.3)
+   1800192 games    4058 s      595 games/s  Q loss 0.7988  PI loss 1.1719  eps 0.025/0.089  lr 8.93e-5  110.1 actions/game  1.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1800192 games  4000 games each: greedy Q vs casual heuristic 52.0% (50.4-53.5), vs table 40.1% (38.6-41.7); PI purify 0.1 vs casual heuristic 52.4% (50.9-53.9), vs table 39.5% (37.9-41.0)
+   1900032 games    4249 s      532 games/s  Q loss 0.7658  PI loss 1.1603  eps 0.024/0.086  lr 8.41e-5  118.0 actions/game  2.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1900032 games  4000 games each: greedy Q vs casual heuristic 52.0% (50.5-53.6), vs table 40.5% (39.0-42.0); PI purify 0.1 vs casual heuristic 52.5% (51.0-54.1), vs table 39.7% (38.2-41.2)
+   2000128 games    4408 s      642 games/s  Q loss 0.8200  PI loss 1.1441  eps 0.023/0.083  lr 7.98e-5  103.6 actions/game  0.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2000128 games  4000 games each: greedy Q vs casual heuristic 52.8% (51.3-54.4), vs table 40.0% (38.5-41.6); PI purify 0.1 vs casual heuristic 53.4% (51.9-55.0), vs table 39.8% (38.3-41.4)
+   2100224 games    4576 s      607 games/s  Q loss 0.8264  PI loss 1.1297  eps 0.022/0.081  lr 7.52e-5  107.7 actions/game  0.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2100224 games  4000 games each: greedy Q vs casual heuristic 55.4% (53.9-57.0), vs table 43.1% (41.6-44.7); PI purify 0.1 vs casual heuristic 53.5% (52.0-55.1), vs table 41.3% (39.8-42.8)
+   2200064 games    4773 s      516 games/s  Q loss 0.7548  PI loss 1.1178  eps 0.021/0.078  lr 6.98e-5  120.9 actions/game  2.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2200064 games  4000 games each: greedy Q vs casual heuristic 52.3% (50.7-53.8), vs table 39.2% (37.7-40.8); PI purify 0.1 vs casual heuristic 54.3% (52.8-55.8), vs table 40.2% (38.7-41.8)
+   2300160 games    4998 s      451 games/s  Q loss 0.7612  PI loss 1.1159  eps 0.020/0.074  lr 6.37e-5  129.1 actions/game  2.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2300160 games  4000 games each: greedy Q vs casual heuristic 52.0% (50.5-53.6), vs table 41.5% (40.0-43.0); PI purify 0.1 vs casual heuristic 54.6% (53.1-56.1), vs table 41.9% (40.4-43.5)
+   2400000 games    5184 s      547 games/s  Q loss 0.8166  PI loss 1.1080  eps 0.019/0.071  lr 5.86e-5  115.9 actions/game  1.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2400000 games  4000 games each: greedy Q vs casual heuristic 55.8% (54.3-57.4), vs table 43.4% (41.9-45.0); PI purify 0.1 vs casual heuristic 54.5% (53.0-56.1), vs table 40.6% (39.1-42.1)
+   2500096 games    5366 s      559 games/s  Q loss 0.8229  PI loss 1.0977  eps 0.017/0.069  lr 5.37e-5  114.8 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2500096 games  4000 games each: greedy Q vs casual heuristic 53.9% (52.4-55.5), vs table 42.8% (41.2-44.3); PI purify 0.1 vs casual heuristic 54.5% (53.0-56.1), vs table 41.9% (40.4-43.4)
+   2600192 games    5548 s      560 games/s  Q loss 0.8321  PI loss 1.0882  eps 0.016/0.066  lr 4.87e-5  113.6 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2600192 games  4000 games each: greedy Q vs casual heuristic 53.8% (52.2-55.3), vs table 43.1% (41.5-44.6); PI purify 0.1 vs casual heuristic 55.2% (53.7-56.8), vs table 41.1% (39.6-42.6)
+   2700032 games    5747 s      510 games/s  Q loss 0.7863  PI loss 1.0817  eps 0.015/0.063  lr 4.33e-5  121.6 actions/game  2.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2700032 games  4000 games each: greedy Q vs casual heuristic 53.8% (52.3-55.4), vs table 42.9% (41.4-44.5); PI purify 0.1 vs casual heuristic 54.7% (53.2-56.2), vs table 42.5% (41.0-44.1)
+   2800128 games    5955 s      490 games/s  Q loss 0.8365  PI loss 1.0760  eps 0.014/0.060  lr 3.76e-5  125.5 actions/game  1.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2800128 games  4000 games each: greedy Q vs casual heuristic 54.9% (53.3-56.4), vs table 43.9% (42.3-45.4); PI purify 0.1 vs casual heuristic 54.0% (52.5-55.6), vs table 40.6% (39.1-42.2)
+   2900224 games    6165 s      484 games/s  Q loss 0.7814  PI loss 1.0696  eps 0.013/0.057  lr 3.19e-5  126.8 actions/game  2.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2900224 games  4000 games each: greedy Q vs casual heuristic 56.0% (54.5-57.5), vs table 45.0% (43.4-46.5); PI purify 0.1 vs casual heuristic 54.8% (53.3-56.4), vs table 43.4% (41.9-45.0)
+   3000064 games    6375 s      483 games/s  Q loss 0.7874  PI loss 1.0611  eps 0.011/0.053  lr 2.62e-5  126.1 actions/game  2.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   3000064 games  4000 games each: greedy Q vs casual heuristic 55.2% (53.7-56.8), vs table 46.0% (44.4-47.5); PI purify 0.1 vs casual heuristic 54.2% (52.6-55.7), vs table 42.0% (40.5-43.5)
+   3100160 games    6590 s      472 games/s  Q loss 0.7891  PI loss 1.0520  eps 0.010/0.050  lr 2.03e-5  128.4 actions/game  2.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   3100160 games  4000 games each: greedy Q vs casual heuristic 55.7% (54.1-57.2), vs table 43.8% (42.3-45.4); PI purify 0.1 vs casual heuristic 54.9% (53.4-56.4), vs table 44.1% (42.6-45.7)
+3000 final PI steps on 2000000 stored records: mean loss 1.0465
+done: 3103744 games in total, 3103744 this session in 6647 s (467 games/s; playing 1238 s, learning 5291 s). Saved strategy/nn/2p-q.pnn and strategy/nn/2p-pi.pnn.
+final (half-precision files)  4000 games each: greedy Q vs casual heuristic 54.9% (53.4-56.5), vs table 41.7% (40.2-43.2); PI purify 0.1 vs casual heuristic 56.0% (54.5-57.5), vs table 43.0% (41.5-44.6)
+resident memory at exit: 245 MB
+     6651.42 real     34443.59 user       297.94 sys
+           388939776  maximum resident set size
+           401277672  peak memory footprint
+
+THE CURVE OF RUN 2, averaged over five readings at a time (win rate in %, 20,000 games per cell):
+  games (thousands)   greedy Q vs casual   greedy Q vs table   PI vs casual   PI vs table
+     200 -   600            44.1                 32.0              49.7           36.0
+     700 - 1,100            47.1                 34.6              50.0           37.6
+   1,200 - 1,600            50.6                 37.6              52.2           39.5
+   1,700 - 2,100            53.5                 40.7              53.2           40.2
+   2,200 - 2,600            53.6                 42.0              54.6           41.1
+   2,700 - 3,100            55.1                 44.3              54.5           42.5
+Straight-line fit through the last 16 readings (1.6M to 3.1M games), points of win rate per million games, with
+the standard error of the slope: greedy Q vs casual +2.2 (0.8), greedy Q vs table +4.4 (0.6), PI vs casual +1.5
+(0.4), PI vs table +2.2 (0.5). Through the last 11 readings (2.1M to 3.1M): +2.1 (1.2), +3.9 (1.2), +0.6 (0.4),
++2.4 (0.9).
+
+WAS IT STILL RISING WHEN THE BUDGET ENDED? Yes against the table (both networks, about 2 to 4 points per million
+games over the last 1.5 million); against the casual heuristic greedy Q was still rising slowly and PI had
+nearly flattened at 54-55%. Two cautions. The learning rate and the exploration rates fall on a schedule that
+ends when the run ends, and part of the late rise may be that schedule and not more games; a longer run would
+need its own schedule and is a new experiment, not an extrapolation of this line. And at the last rate the
+table (50%) is roughly 1.5 to 3.5 million more games away, which this run does not show can be reached.
+Speed: 3,103,744 games in 6,647 s (467 games/s; playing 1,238 s, learning 5,291 s). Peak memory footprint 401 MB.
