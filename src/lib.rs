@@ -12,3 +12,4 @@ pub mod rules_player;
 pub mod obs;
 pub mod nn;
 pub mod nntrain;
+pub mod nnfeat;

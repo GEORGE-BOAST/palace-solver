@@ -114,6 +114,9 @@ dependencies either.
 ./target/release/palace nn-train --rules tiny --games 8000000 --threads 6
 ./target/release/palace nn-exact --pi strategy/nn/tiny-pi.pnn --q strategy/nn/tiny-q.pnn
 
+# the same method with a lookup table in place of the network (no approximation), one minute
+./target/release/palace nn-feat
+
 # two players, four hours, then matches against the baselines and the table
 ./target/release/palace nn-train --rules house --players 2 --hours 4 --threads 6
 ./target/release/palace eval --players 2 --net strategy/nn/2p-q.pnn --games 40000 --threads 6
@@ -123,16 +126,18 @@ dependencies either.
 ```
 
 A run writes `strategy/nn/NAME-q.pnn` and `NAME-pi.pnn` (the finished networks, about
-0.5 MB each, 0.2 MB for the mini-game) plus checkpoints that stay out of git.
+0.5 MB each, 0.2 MB for the mini-game) plus a checkpoint (`NAME.opt`, one file, replaced
+in one step, so a run killed while saving resumes from the checkpoint before) and
+full-precision copies of the two networks; those stay out of git.
 
 **Mini-game result.** Trained from random weights on the 8-card mini-game (8 million
 games, 7 minutes on a laptop), the network's averaged policy can be exploited for 0.0006
 game points by a perfect opponent, against a target of 0.02; two repeats with other
 seeds gave 0.0006 and 0.0032. For scale: exact CFR+ 0.0005, the coarse table 0.083, the
-casual heuristic 0.107. The curve is in `logs/nn-mini.txt`, the two networks are in
-`strategy/nn/tiny-*.pnn`, and `palace nn-exact` re-checks them in a second. This proves
-the method on a game small enough to check exactly; it is not a claim about the 52-card
-game, where no network has been trained yet.
+casual heuristic 0.107. The curve is in `logs/nn-mini.txt`, the networks of all three
+runs are in `strategy/nn/tiny-*.pnn`, and `palace nn-exact` re-checks any of them in a
+second. This proves the method on a game small enough to check exactly; it is not a
+claim about the 52-card game, where no network has been trained yet.
 
 ## What is proven and what is not
 

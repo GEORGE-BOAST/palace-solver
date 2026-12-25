@@ -12,7 +12,24 @@ coarse table 0.083, casual heuristic 0.107, uniform random 0.540. Target: below 
 
 Pre-declared headline (spec section 6): PI network, purify 0.1, half-precision file, default settings, seed 1,
 8,000,000 games. Seeds 2 and 3 are repeats of the same command with another seed, run afterwards to see the spread.
-No setting was tuned and no other training run was made for this log.
+No setting was tuned and no other training run was made for the figures of these three runs.
+
+ADDED AFTER REVIEW (same day). The three runs and their figures are untouched; what changed:
+  - The finished networks of seeds 2 and 3 are now committed beside those of seed 1
+    (strategy/nn/tiny-seed2-*.pnn, tiny-seed3-*.pnn; the runs wrote them to target/nn-mini/, and the files are
+    byte for byte those), so all three rows of the summary can be re-checked from a clone with `palace nn-exact`.
+    The re-check of all six files is in the last section but one.
+  - The exact check had a gap: a policy whose answers are not probability distributions (a NaN, a sum below 1)
+    would have been given a too-low figure and still been called exact. It now gets NaN and "not valid". None of
+    the networks here is such a policy (0 bad answers each, sums within 2.4e-7 of 1), so every figure stands.
+    The "information-set check" lines inside the three runs are as the earlier build printed them.
+  - Memory: the runs kept only the 'maximum resident set size' line of /usr/bin/time -l (244, 245 and 271 MB).
+    On this machine that line reads low; the 'peak memory footprint' line is the one to use and was not kept
+    for these three runs. The repeat run in the last section recorded both: 244 MB resident, 276 MB footprint.
+  - One further training run was made: the seed 1 command again, with the code as fixed after the review (the
+    training loop itself was not changed, only how a checkpoint is saved). It is the last section. It is a
+    check that the fixed code trains the same way and a memory measurement, not a new headline: six-thread
+    runs differ from run to run, and the headline stays the first seed 1 run, pre-declared and committed.
 
 SUMMARY
 
@@ -21,6 +38,7 @@ SUMMARY
   seed 2                                     0.0006           0.0031    0.0214       477 s
   seed 3                                     0.0032           0.0050    0.0000       580 s
   total training wall-clock: 1477 s (24.6 minutes)
+  seed 1 again, after the review fixes       0.0019           0.0032    0.0000       508 s   (not the headline)
 
   curve: PI purify 0.1 (PI raw) [greedy Q], networks at full precision during training
        games     seed 1                     seed 2                     seed 3
@@ -184,14 +202,30 @@ resident memory at exit: 155 MB
 (--secs was a safety cap only; no run came near it, so the learning-rate schedule followed the game count.)
 
 ====================================================================================================
-The committed seed-1 files, checked again from disk:
+The committed files of all three runs, checked again from disk with the checker as fixed after the review
+(the figures are those of the first build, digit for digit; the line now also counts the answers that are
+not probability distributions):
 
 $ ./target/release/palace nn-exact --pi strategy/nn/tiny-pi.pnn --q strategy/nn/tiny-q.pnn
 PI, purify 0.1 (headline)  exploitability 0.0006 (BR +0.4286 / -0.4273)
 PI, raw                    exploitability 0.0041 (BR +0.4329 / -0.4248)
 greedy Q                   exploitability 0.0071 (BR +0.4429 / -0.4286)
-information-set check: 259657 decision nodes, 234010 information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: 0 (PI purify 0.1), 0 (PI raw), 0 (greedy Q). The policies use no hidden information, so the exploitability figures are exact.
-networks trained on 8000000 games; checked in 958.0ms. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.
+information-set check: 259657 decision nodes, 234010 information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: 0 (PI purify 0.1), 0 (PI raw), 0 (greedy Q); answers that are not a probability distribution (NaN, negative, or not summing to 1): 0, 0, 0. The policies use no hidden information and every answer is a probability distribution (sums within 2.4e-7 of 1), so the exploitability figures are exact.
+networks trained on 8000000 games; checked in 1.1s. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.
+
+$ ./target/release/palace nn-exact --pi strategy/nn/tiny-seed2-pi.pnn --q strategy/nn/tiny-seed2-q.pnn
+PI, purify 0.1 (headline)  exploitability 0.0006 (BR +0.4286 / -0.4273)
+PI, raw                    exploitability 0.0031 (BR +0.4307 / -0.4245)
+greedy Q                   exploitability 0.0214 (BR +0.4286 / -0.3857)
+information-set check: 259657 decision nodes, 234010 information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: 0 (PI purify 0.1), 0 (PI raw), 0 (greedy Q); answers that are not a probability distribution (NaN, negative, or not summing to 1): 0, 0, 0. The policies use no hidden information and every answer is a probability distribution (sums within 2.4e-7 of 1), so the exploitability figures are exact.
+networks trained on 8000000 games; checked in 1.0s. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.
+
+$ ./target/release/palace nn-exact --pi strategy/nn/tiny-seed3-pi.pnn --q strategy/nn/tiny-seed3-q.pnn
+PI, purify 0.1 (headline)  exploitability 0.0032 (BR +0.4344 / -0.4280)
+PI, raw                    exploitability 0.0050 (BR +0.4348 / -0.4248)
+greedy Q                   exploitability -0.0000 (BR +0.4286 / -0.4286)
+information-set check: 259657 decision nodes, 234010 information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: 0 (PI purify 0.1), 0 (PI raw), 0 (greedy Q); answers that are not a probability distribution (NaN, negative, or not summing to 1): 0, 0, 0. The policies use no hidden information and every answer is a probability distribution (sums within 2.4e-7 of 1), so the exploitability figures are exact.
+networks trained on 8000000 games; checked in 1.0s. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.
 
 $ ./target/release/palace eval --rules tiny --net strategy/nn/tiny-pi.pnn --games 40000 --threads 4
 2 players (mini-game), hero = network (PI network, purify 0.1) [strategy/nn/tiny-pi.pnn, 92929 weights, trained on 8000000 games]. Chance level is 50.0%.
@@ -207,3 +241,55 @@ $ ./target/release/palace eval --rules tiny --net strategy/nn/tiny-q.pnn --games
 
 (The match results are not a strength claim: a near-equilibrium player does not try to exploit a weak opponent, and
 two runs of the same match differ by a few tenths of a point. The exact figures above are the test.)
+
+====================================================================================================
+ADDED AFTER REVIEW: the seed 1 command once more, with the code as fixed (see the note at the top). Written to
+target/, so the committed networks are untouched. Not the headline.
+
+  PI purify 0.1: 0.0019 at the end; highest of the 16 checkpoints 0.0142 (the first), 16 of 16 below 0.02, 15 of 16
+  below 0.01. PI raw: 0.0032 at the end, 16 of 16 below 0.02. Greedy Q: between 0.0000 and 0.0429, 6 of 16 at or
+  above 0.02; it does not settle here either. The machine was busier than during the first runs (508 s against 419 s).
+
+$ /usr/bin/time -l nice -n 10 ./target/release/palace nn-train --rules tiny --games 8000000 --secs 1800 --threads 6 --seed 1 --eval-every 500000 --log-secs 60 --out target/nn-fix/rerun/seed1
+nn-train: tiny rules, 2 players, trunk [128, 128], head 64, 92929 weights per network, 6 threads, seed 1
+budget: 8000000 games, 1800 s; batch 512, round 2000 games, Q ring 200000, PI reservoir 500000 (recency 2), reuse 2, pi-ratio 1, prior none
+    500000 games      46 s    10960 games/s  Q loss 0.2859  PI loss 0.3052  eps 0.050/0.050  lr 9.44e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    500000 games  exact exploitability: PI purify 0.1 0.0142, PI raw 0.0186, greedy Q 0.0429  (788ms)
+   1000000 games      84 s    13470 games/s  Q loss 0.2717  PI loss 0.3406  eps 0.050/0.050  lr 8.88e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   1000000 games  exact exploitability: PI purify 0.1 0.0031, PI raw 0.0077, greedy Q -0.0000  (698ms)
+   1500000 games     120 s    14130 games/s  Q loss 0.2716  PI loss 0.3533  eps 0.050/0.050  lr 8.31e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   1500000 games  exact exploitability: PI purify 0.1 0.0022, PI raw 0.0055, greedy Q 0.0143  (603ms)
+   2000000 games     155 s    14467 games/s  Q loss 0.2730  PI loss 0.3559  eps 0.050/0.050  lr 7.75e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   2000000 games  exact exploitability: PI purify 0.1 0.0020, PI raw 0.0050, greedy Q -0.0000  (1s)
+   2500000 games     196 s    12342 games/s  Q loss 0.2712  PI loss 0.3575  eps 0.050/0.050  lr 7.19e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   2500000 games  exact exploitability: PI purify 0.1 0.0031, PI raw 0.0055, greedy Q 0.0214  (732ms)
+   3000000 games     231 s    14911 games/s  Q loss 0.2699  PI loss 0.3549  eps 0.050/0.050  lr 6.63e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   3000000 games  exact exploitability: PI purify 0.1 0.0025, PI raw 0.0047, greedy Q -0.0000  (831ms)
+   3500000 games     267 s    13909 games/s  Q loss 0.2672  PI loss 0.3548  eps 0.050/0.050  lr 6.06e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   3500000 games  exact exploitability: PI purify 0.1 0.0027, PI raw 0.0045, greedy Q -0.0000  (674ms)
+   4000000 games     299 s    16345 games/s  Q loss 0.2672  PI loss 0.3544  eps 0.050/0.050  lr 5.50e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   4000000 games  exact exploitability: PI purify 0.1 0.0026, PI raw 0.0044, greedy Q 0.0286  (689ms)
+   4500000 games     326 s    18495 games/s  Q loss 0.2643  PI loss 0.3512  eps 0.050/0.050  lr 4.94e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   4500000 games  exact exploitability: PI purify 0.1 0.0018, PI raw 0.0032, greedy Q -0.0000  (593ms)
+   5000000 games     352 s    20282 games/s  Q loss 0.2647  PI loss 0.3471  eps 0.050/0.050  lr 4.38e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   5000000 games  exact exploitability: PI purify 0.1 0.0015, PI raw 0.0028, greedy Q 0.0286  (582ms)
+   5500000 games     377 s    20428 games/s  Q loss 0.2658  PI loss 0.3403  eps 0.050/0.050  lr 3.81e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   5500000 games  exact exploitability: PI purify 0.1 0.0016, PI raw 0.0029, greedy Q 0.0214  (583ms)
+   6000000 games     402 s    20135 games/s  Q loss 0.2613  PI loss 0.3341  eps 0.050/0.050  lr 3.25e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   6000000 games  exact exploitability: PI purify 0.1 0.0016, PI raw 0.0027, greedy Q 0.0071  (564ms)
+   6500000 games     427 s    20891 games/s  Q loss 0.2617  PI loss 0.3280  eps 0.050/0.050  lr 2.69e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   6500000 games  exact exploitability: PI purify 0.1 0.0011, PI raw 0.0025, greedy Q 0.0286  (579ms)
+   7000000 games     452 s    20348 games/s  Q loss 0.2653  PI loss 0.3264  eps 0.050/0.050  lr 2.13e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   7000000 games  exact exploitability: PI purify 0.1 0.0018, PI raw 0.0031, greedy Q 0.0071  (578ms)
+   7500000 games     478 s    19707 games/s  Q loss 0.2663  PI loss 0.3202  eps 0.050/0.050  lr 1.56e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   7500000 games  exact exploitability: PI purify 0.1 0.0016, PI raw 0.0030, greedy Q -0.0000  (557ms)
+   8000000 games     502 s    20679 games/s  Q loss 0.2731  PI loss 0.3186  eps 0.050/0.050  lr 1.00e-4  7.8 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+   8000000 games  exact exploitability: PI purify 0.1 0.0019, PI raw 0.0032, greedy Q -0.0000  (569ms)
+3000 final PI steps on 500000 stored records: mean loss 0.3154
+done: 8000000 games in total, 8000000 this session in 507 s (15783 games/s; playing 24 s, learning 471 s). Saved target/nn-fix/rerun/seed1-q.pnn and target/nn-fix/rerun/seed1-pi.pnn.
+final (half-precision files)  exact exploitability: PI purify 0.1 0.0019, PI raw 0.0032, greedy Q -0.0000  (564ms)
+information-set check: 259657 decision nodes, 234010 information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: 0 (PI purify 0.1), 0 (PI raw), 0 (greedy Q); answers that are not a probability distribution (NaN, negative, or not summing to 1): 0, 0, 0. The policies use no hidden information and every answer is a probability distribution (sums within 1.8e-7 of 1), so the exploitability figures are exact.
+resident memory at exit: 130 MB
+      508.15 real      1706.07 user        76.44 sys
+           243793920  maximum resident set size
+           276071024  peak memory footprint

@@ -1,5 +1,8 @@
 Measured 2026-12-25 on an 8 GB Apple M1 (4 performance + 2 efficiency cores) shared with other work.
-Peak memory is the 'maximum resident set size' line of /usr/bin/time -l, in bytes.
+Memory, in bytes: /usr/bin/time -l prints 'maximum resident set size' and 'peak memory footprint'. Read the
+footprint. On this machine, which is short of memory and compresses or swaps idle pages, the resident figure
+reads low: in the two runs below it is 1.8 and 1.5 times smaller than the footprint, and the "resident memory
+now" line the program prints at exit is lower still. A repeat of the first command is at the end of this file.
 
 $ /usr/bin/time -l palace nn-bench --rules tiny --threads 6 --bench-secs 5
 nn-bench: tiny rules, 2 players, trunk [128, 128], head 64, 92929 weights, batch 512; 5 s per measurement
@@ -46,3 +49,29 @@ resident memory now: 184 MB (run under `/usr/bin/time -l` for the peak)
        61.96 real       203.92 user         3.74 sys
            193413120  maximum resident set size
            286900944  peak memory footprint
+
+Repeat of the first command after review, later the same day, to compare the two memory lines (speeds are higher
+because the machine was less busy; the last line of the program's output was reworded in between):
+
+$ /usr/bin/time -l nice -n 10 palace nn-bench --rules tiny --threads 6 --bench-secs 5
+nn-bench: tiny rules, 2 players, trunk [128, 128], head 64, 92929 weights, batch 512; 5 s per measurement
+self-play only (no learning):
+  untrained network, epsilon as at the start   1 thread(s):    72775 games/s     392753 decisions/s  (8.0 actions and 5.4 decisions per game, 2.8% drawn)
+  untrained network, epsilon as at the start   6 thread(s):   247402 games/s    1334659 decisions/s  (8.0 actions and 5.4 decisions per game, 2.8% drawn)
+learner only, batch 512 drawn from 205357 recorded decisions:
+  Q  1 thread(s):    118473 samples/s  (4.32 ms per step, Adam update included)
+  Q  6 thread(s):    310866 samples/s  (1.65 ms per step, Adam update included)
+  PI 1 thread(s):    112292 samples/s  (4.56 ms per step, Adam update included)
+  PI 6 thread(s):    299570 samples/s  (1.71 ms per step, Adam update included)
+starting and joining 5 threads: 0.055 ms per step
+whole loop (self-play and learning), 6 threads, 10 s, network self-play from scratch:
+  13756 games/s end to end (138000 games, 5.1 decisions and 20.5 training samples per game)
+  playing 0.5 s: 251793 games/s, 1275263 decisions/s while playing
+  learning 9.4 s: 299731 samples/s while learning (2765 Q steps, 2765 PI steps of 512)
+resident memory now: 160 MB (for the peak run under `/usr/bin/time -l` and read 'peak memory footprint'; 'maximum resident set size' reads low when the machine is short of memory)
+       40.17 real       126.82 user         2.95 sys
+           168869888  maximum resident set size
+           171442752  peak memory footprint
+
+Three readings of this command now exist: 93 / 168 MB (above), 161 / 163 MB (a reviewer's run) and 169 / 171 MB
+(this one), resident / footprint. The footprint repeats; the resident figure does not.

@@ -32,7 +32,8 @@ fn main() {
         Some("nn-train") => cmd_nn_train(&args),
         Some("nn-bench") => cmd_nn_bench(&args),
         Some("nn-exact") => cmd_nn_exact(&args),
-        _ => eprintln!("usage: palace exact | train | eval | study | play | nn-train | nn-bench | nn-exact   (see README)"),
+        Some("nn-feat") => cmd_nn_feat(&args),
+        _ => eprintln!("usage: palace exact | train | eval | study | play | nn-train | nn-bench | nn-exact | nn-feat   (see README)"),
     }
 }
 
@@ -249,6 +250,17 @@ fn cmd_nn_exact(args: &[String]) {
     }
     println!("{}", nntrain::infoset_line(&nntrain::tiny_infoset_check(&q, &pi)));
     println!("networks trained on {} games; checked in {:.1?}. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.", pi.games, t0.elapsed());
+}
+
+/// `palace nn-feat [--games 4000000] [--seeds 3] [--threads 3] [--eps 0.05] [--step 0.01]`:
+/// the mini-game with a table keyed by the whole `Obs` in place of the network
+/// (src/nnfeat.rs). Exit code 1 if gate 2 of the spec is not met.
+fn cmd_nn_feat(args: &[String]) {
+    let threads: usize = arg(args, "--threads", 3);
+    let ok = palace::nnfeat::report(arg(args, "--games", 4_000_000), arg(args, "--seeds", 3), threads.clamp(1, 6), arg(args, "--eps", 0.05), arg(args, "--step", 0.01));
+    if !ok {
+        std::process::exit(1);
+    }
 }
 
 fn cmd_play(args: &[String]) {

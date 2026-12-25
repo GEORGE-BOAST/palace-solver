@@ -2,7 +2,8 @@
 
 Status: spec written 2026-12-23; code built up to the training loop (section 12 says
 what exists and where it differs). The mini-game check, goal 1 below, was run on
-2026-12-25 and passed (section 13). The two-player run, goal 2, has not been made.  It implements stages 0 and 1a of
+2026-12-25 and passed (section 13); defects found in review afterwards are fixed and
+described in sections 12 and 13, and none of them changed a figure. The two-player run, goal 2, has not been made.  It implements stages 0 and 1a of
 [neural-solver-design.md](neural-solver-design.md) and replaces that note wherever the
 two disagree (section 1 lists the differences).
 
@@ -274,7 +275,8 @@ impl<'a> Policy for NnPolicy<'a> { /* forced move: no network call */ }
 The loader checks magic, versions, dimensions against the layout for `n_players`,
 exact length and checksum and returns `Err` on any mismatch. f16 files are expanded to
 f32 at load (hand-written bit conversion; no `f16` type is used). Training checkpoints are f32 plus a side file `NAME.opt` (Adam moments,
-step count, games played, RNG state, the settings of the run). Buffers are not
+step count, games played, RNG state, the settings of the run; as built, see section 12, `NAME.opt` is
+the whole checkpoint and holds the two networks as well). Buffers are not
 checkpointed: after `--resume` they refill, so the average behind PI restarts from the
 PI weights (stated in the log).
 
@@ -354,7 +356,9 @@ section 9 (epsilon 0.05); the rest is untuned.
 
 Q ring 1M records and PI reservoir 2M records at 112 bytes each are about 0.34 GB. Two networks
 with Adam moments and six per-thread gradient buffers are under 20 MB. Expected
-resident size is under 0.5 GB (limit 3 GB). `nn-bench` prints the peak.
+resident size is under 0.5 GB (limit 3 GB). `nn-bench` prints the peak. (As built it
+prints the resident size at exit; the peak is the "peak memory footprint" line of
+`/usr/bin/time -l`, see `logs/nn-bench.txt`.)
 
 ### 5.3 Expected speed (estimates until `nn-bench` runs)
 
@@ -618,15 +622,20 @@ network pass, which is what makes a laptop run of several million games possible
 
 ## 12. As built (2026-12-25)
 
-Build steps 1 to 3 of section 8 are done except for the two commands listed under "not
+Build steps 1 to 3 of section 8 are done except for the command listed under "not
 built". Step 4, the mini-game gate run, is in section 13. The stage 1a run (step 5) is
 still to do.
+
+Order of the gates as it happened: the mini-game run (gate 4) was made before `palace
+nn-feat` (gate 2) existed, against the order of section 6. `nn-feat` was built
+afterwards and its gate is met (`logs/nn-feat.txt`, summary at the end of section 13).
 
 Where the code differs from the text above:
 
 | Spec | As built | Why |
 | --- | --- | --- |
-| Checkpoints in `runs/`, finished networks `strategy/nn-tiny-q.pnn` etc. | Everything under `strategy/nn/`: `NAME.q.ckpt`, `NAME.pi.ckpt` (f32), `NAME.opt` (Adam state, counters, settings) and the finished `NAME-q.pnn`, `NAME-pi.pnn` (f16). `.gitignore` keeps all but `*.pnn` out of git. Default `NAME` is `tiny` or `2p` / `3p` / `4p`. | One place for network files |
+| Checkpoints in `runs/`, finished networks `strategy/nn-tiny-q.pnn` etc. | Everything under `strategy/nn/`: `NAME.opt` (the checkpoint), `NAME.q.ckpt`, `NAME.pi.ckpt` (f32 copies of the two networks for `eval --net`) and the finished `NAME-q.pnn`, `NAME-pi.pnn` (f16). `.gitignore` keeps all but `*.pnn` out of git. Default `NAME` is `tiny` or `2p` / `3p` / `4p`. | One place for network files |
+| A checkpoint is the two f32 network files plus the side file `NAME.opt` | `NAME.opt` (format `PALOPT2`) is the whole checkpoint: settings, counters, Adam state and both networks at full precision, with a checksum, written to a temporary file and renamed. `--resume` reads only this file. The first build wrote three files one after another and resumed from whatever it found, so a run killed between the writes carried on with newer weights and older optimiser state and game count without a word. Old `PALOPT1` state files still resume, but only if the game counts stored in the three files agree. | A checkpoint must be all old or all new |
 | `palace nn-eval` | `palace eval --net FILE`: the network (Q or PI, told from the file) against random, lowest-card, the casual heuristic and the table. `--search S` makes the hero the rollout search with the network as base policy (against the heuristic, the bare network and the table). `--opp-search S` plays one match against the rollout search on the table. `--rules tiny` plays the mini-game. | Asked for as part of the existing command |
 | `.opt` holds the RNG state | No RNG state is stored: the random numbers of round r come from (seed, r), and of game g in it from (seed, r, g) | Nothing to save, and `engine::Rng` stays untouched |
 | `--hours` only | also `--secs`; time used before a `--resume` counts towards the limit | Short test runs |
@@ -637,27 +646,63 @@ Where the code differs from the text above:
 Additions: `--clip`, `--quiet`; unknown options and unparsable values are errors, not
 silent defaults; `nn-bench` takes the `nn-train` options plus `--bench-secs`.
 
-Not built: `palace nn-feat` (gate 2, the tabular reference numbers) and `palace
-nn-export` (`nn-train` already writes the f16 files; the agreement statistics against
-f32 are not printed anywhere). The fallback `--avg-opp` is not built either.
+`palace nn-feat [--games 4000000] [--seeds 3] [--threads 3] [--eps 0.05] [--step 0.01]`
+(gate 2) is `src/nnfeat.rs`: the feature floor through the existing
+`train` and `train_q` on `ObsAbs` keys, and a tabular stand-in of this method (value
+table moved towards game results, average of the best-scoring moves with linear and
+with uniform weighting, three seeds). It does not repeat the CFR+ lines of `palace
+exact` or the information-set walk, which `nn-exact` and the tests do. It is a new
+measurement, not the uncommitted harness of section 9; `logs/nn-feat.txt` sets the two
+side by side.
 
-Tests added in `tests/nntrain.rs` (spec numbers 9, 10, 11, 13, 15 and a short and a
-60-second form of 17): backprop against central finite differences of an independent
-double-precision implementation of the loss, for every weight, both losses, 2 to 4
-players and one to three trunk layers; Adam by hand; fitting 64 fixed samples; 1 against
-6 threads; the reservoir; self-play records; settings; repeatability on one thread;
-a short run with resume; a short full-game run with the warm start. The 60-second run
-is `#[ignore]`d: `cargo test --release --test nntrain -- --ignored --nocapture smoke_60s`.
+Not built: `palace nn-export` (`nn-train` already writes the f16 files; the agreement
+statistics against f32 are not printed anywhere). The fallback `--avg-opp` is not built
+either.
+
+Tests added in `tests/nntrain.rs` (spec numbers 9, 10, 11, 13, 15, 17): backprop
+against central finite differences of an independent double-precision implementation of
+the loss, for every weight, both losses, 2 to 4 players and one to three trunk layers;
+Adam by hand; fitting 64 fixed samples; 1 against 6 threads; the reservoir; self-play
+records; settings; repeatability on one thread; a short run with resume; a short
+full-game run with the warm start.
+
+Test 17 as specified (150,000 mini-game games, then the exact check) is
+`self_play_learns_the_mini_game` and runs in the default suite: PI with purify 0.1 and
+greedy Q must both be below 0.25 (five seeds measured 0.049 to 0.104 and 0.007 to
+0.043). The first build had only a 60-second form of it marked `#[ignore]`, so nothing
+that `cargo test` ran could fail when learning was wrong. With the result credited to
+the wrong seat the test now fails at 0.97. The 60-second form is still there:
+`cargo test --release --test nntrain -- --ignored --nocapture smoke_60s`.
+
+Further tests added after review: every stored result belongs to the seat that made
+the move (each game is played a second time by the test, which keeps its own note of
+the seats); a resume starts from the one checkpoint file as a whole, also when newer
+network files lie beside it; an old-format checkpoint is refused when its three files
+disagree; the exact check gives NaN, and the information-set walk says "not valid", for
+a policy whose answers are not probability distributions (see section 13); the random
+networks of the information-set test give different answers at different information
+sets, so their "0 mismatches" is not the pass of a constant policy; the tabular learner
+of `nn-feat` is repeatable and learns. The tests of the whole suite take 46 seconds
+on this machine when it is otherwise idle (62 seconds in a run made while it was busy).
 
 Measured speed and memory: `logs/nn-bench.txt` and `logs/nn-smoke.txt`. The learner is
 slower than the kernel estimate of section 5.3 (see the log for the figures), so the
 games-per-hour planning figure should be taken from the log, not from that section.
+For memory read the "peak memory footprint" line of `/usr/bin/time -l`, not "maximum
+resident set size": on this machine, which is short of memory and compresses or swaps
+idle pages, the resident figure reads low and does not repeat (93, 161 and 169 MB in
+three runs of the mini-game benchmark, against a footprint of 168, 163 and 171 MB).
+Largest footprint measured so far: 287 MB (the two-player benchmark), far below the
+3 GB limit.
 
 ## 13. Mini-game gate result (2026-12-25)
 
-Gate 4 of section 6, with the settings of section 5.1 unchanged: `palace nn-train
---rules tiny --games 8000000 --threads 6 --seed 1`, an exact check every 500,000 games.
-Full output: `logs/nn-mini.txt` (the spec named `logs/nn-exact.txt`; the file is called
+Gate 4 of section 6, with the settings of section 5.1 unchanged. The command as run:
+`palace nn-train --rules tiny --games 8000000 --secs 1800 --threads 6 --seed 1
+--eval-every 500000 --log-secs 60`. `--eval-every` and `--log-secs` only change what is
+printed; `--secs 1800` was a safety cap that no run came near (419 to 580 s), so the
+learning-rate schedule followed the game count as it does without the cap. Full output:
+`logs/nn-mini.txt` (the spec named `logs/nn-exact.txt`; the file is called
 `nn-mini.txt`). The two finished networks of that run are committed as
 `strategy/nn/tiny-pi.pnn` and `strategy/nn/tiny-q.pnn` (186 KB each), so
 `palace nn-exact` reproduces the figures in about a second.
@@ -667,8 +712,14 @@ points. Target below 0.02: met.** For scale: exact CFR+ 0.0005, the value-table 
 with lossless information sets 0.0013, the coarse table 0.083, the casual heuristic
 0.107, uniform random 0.540.
 
-The same command was then repeated with seeds 2 and 3 to see the spread. Nothing was
-tuned and no other run was made.
+The same command was then repeated with seeds 2 and 3 (and `--secs 900`, again not
+reached) to see the spread. Nothing was tuned and no other run was made for these
+figures. The networks of the two repeats are committed too
+(`strategy/nn/tiny-seed2-*.pnn`, `tiny-seed3-*.pnn`), so every row of the table can be
+checked from a clone: `palace nn-exact --pi strategy/nn/tiny-seed2-pi.pnn --q
+strategy/nn/tiny-seed2-q.pnn`. Six-thread training is not repeatable bit for bit, so
+running the training again gives other last digits (one repeat of the seed 1 command
+after the review fixes is in the log).
 
 | Final networks (half-precision files) | PI purify 0.1 | PI raw | greedy Q | Time |
 | --- | --- | --- | --- | --- |
@@ -676,8 +727,14 @@ tuned and no other run was made.
 | seed 2 | 0.0006 | 0.0031 | 0.0214 | 477 s |
 | seed 3 | 0.0032 | 0.0050 | 0.0000 | 580 s |
 
-Total training time 24.6 minutes; peak resident memory 271 MB; 13,800 to 19,100 games/s
-end to end (about 93% of the time in the learner).
+Total training time 24.6 minutes; 13,800 to 19,100 games/s end to end (about 93% of the
+time in the learner). Memory: the three runs recorded only the "maximum resident set
+size" of `/usr/bin/time -l` (244, 245 and 271 MB), which reads low on this machine and
+is a lower bound, not the peak. A repeat of the seed 1 command made after the review
+recorded both lines: 244 MB resident, 276 MB peak memory footprint. That repeat (same
+command, code as fixed, written to `target/`) ended at 0.0019 / 0.0032 / 0.0000 in 508 s,
+with PI purify 0.1 below 0.02 at all 16 checkpoints; it is in the log as a check, not as
+a new headline.
 
 The curve, over the 48 checkpoints of the three runs (16 each, 500,000 games apart):
 
@@ -713,6 +770,19 @@ policies of all three runs; `nn-exact` and the end of every mini-game `nn-train`
 print it. A test feeds the check a policy that looks at the opponent's hand and requires
 it to be caught (5,435 mismatching nodes).
 
+A third condition was found in review and closed afterwards: the best response is only
+a true one if every answer of the policy is a probability distribution. A NaN, or
+probabilities summing to less than 1, drop lines of play from the responder's value and
+make the policy look harder to exploit (uniform play with a NaN at 40,327 of the
+259,657 nodes read 0.298 where uniform play is 0.540). The walk used to record the
+largest sum error in a way that discarded NaN, and nothing read it. Now
+`exact::exploitability` returns NaN for such a policy, the walk counts the bad answers,
+and the printed line calls the figures exact only if both counts are zero. The committed
+figures were not affected: for all six networks the count is 0 and the largest distance
+of a sum from 1 is 2.4e-7, and a network cannot produce such an answer in any case,
+because `nn::softmax` and the best-move search turn scores that are not finite into one
+certain move (tested with a NaN in the output bias).
+
 **What this does and does not show.** It shows that the encoder, the network, the
 hand-written learner and the averaging produce a near-equilibrium policy in a game
 small enough to check exactly, from random initial weights, with no hand-made play and
@@ -720,3 +790,24 @@ no search. It says nothing about the 52-card game: the mini-game has 234,010
 information sets and the network has 92,929 weights and sees every one of them many
 times, which will not be true of the full game. Goal 2 (beating the table) is untested.
 
+**Gate 2, made up afterwards (`logs/nn-feat.txt`).** The gates of section 6 were not
+taken in order: the run above was made while `palace nn-feat` did not exist, so at that
+point the evidence of section 9 for choosing PI as the headline rested on a harness
+that was never committed. `nn-feat` now measures the same things from committed code,
+with a learner written anew (first settings tried, no tuning):
+
+| What | Section 9 | `nn-feat` |
+| --- | --- | --- |
+| Feature floor, probe trainer on `Obs` keys, 1M / 4M games | 0.0005 / 0.0001 | 0.0012 / 0.0002 |
+| Value-table trainer on `Obs` keys, 1M / 4M / 16M games | 0.0133 / 0.0049 / 0.0026 | 0.0084 / 0.0052 / 0.0043 |
+| Average of the best moves, linear weighting, 3 seeds, 1M / 4M games | 0.013-0.022 / 0.008-0.010 | 0.009-0.012 / 0.008-0.010 |
+| Same, uniform weighting | 0.016-0.029 / 0.010-0.013 | 0.010-0.012 / 0.009-0.011 |
+| Greedy value table | 0.0057 to 0.0414, not monotone | 0.0071 to 0.0357, not monotone |
+
+Both conditions of the gate are met (feature floor below 0.005; tabular average policy
+below 0.02 at 4M games, worst of three seeds 0.0098), and the reading of section 9
+holds: the greedy table does not settle, the average of its best moves does. So gates
+1 to 4 of stage 0 are now all met, with 2 and 4 in the wrong order. Not reproduced by
+`nn-feat`: the rows of section 9 on softmax play, on an opponent playing the average
+policy, on the CFR+ strategy cut down to its most likely move, and on dropping fields
+from the key. Those remain the unverified working numbers of the harness.

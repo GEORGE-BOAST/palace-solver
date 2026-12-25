@@ -456,8 +456,9 @@ pub struct Round {
 /// One self-play game, every seat played the same way. With a network: its
 /// best-scoring move, or a uniformly random legal move with probability `eps`
 /// (`eps_setup` for the face-up choice). Without one (warm start): the casual heuristic
-/// with 25% random moves. Forced moves are played without a record.
-fn play_one(ru: &Rules, q: Option<&Net>, eps: f32, eps_setup: f32, rng: &mut Rng, out: &mut Vec<Step>) -> (u16, i8) {
+/// with 25% random moves. Forced moves are played without a record. Returns the
+/// number of actions and the winner (-1 for a draw).
+pub fn play_one(ru: &Rules, q: Option<&Net>, eps: f32, eps_setup: f32, rng: &mut Rng, out: &mut Vec<Step>) -> (u16, i8) {
     let start = out.len();
     let mut s = State::new(ru, rng);
     let mut m = Moves::new();
@@ -879,7 +880,11 @@ fn check_flags(args: &[String]) -> Result<(), String> {
 
 // ---------------------------------------------------------------------- checkpoints
 
-const OPT_MAGIC: [u8; 8] = *b"PALOPT1\0";
+/// Version 2 of the training state file: one file holds everything a run resumes
+/// from, the two networks included, so a checkpoint is a single atomic rename.
+const OPT_MAGIC: [u8; 8] = *b"PALOPT2\0";
+/// Version 1 held no networks; they were read from the two `.ckpt` files beside it.
+const OPT_MAGIC_V1: [u8; 8] = *b"PALOPT1\0";
 
 fn fnv64(b: &[u8]) -> u64 {
     let mut h: u64 = 0xCBF2_9CE4_8422_2325;
@@ -901,6 +906,9 @@ struct Opt {
     pi_debt: f64,
     /// per network (Q, PI): Adam step count, first and second moments, flattened
     adam: Vec<(u64, Vec<f32>, Vec<f32>)>,
+    /// the Q and the PI network as full-precision weight files (`Net::to_bytes`), taken
+    /// at the same moment as everything above. Empty in a version 1 file.
+    nets: Vec<Vec<u8>>,
 }
 
 fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), String> {
@@ -927,6 +935,10 @@ fn write_opt(path: &str, o: &Opt) -> Result<(), String> {
             b.extend_from_slice(&x.to_le_bytes());
         }
     }
+    for n in &o.nets {
+        b.extend_from_slice(&(n.len() as u64).to_le_bytes());
+        b.extend_from_slice(n);
+    }
     let sum = fnv64(&b);
     b.extend_from_slice(&sum.to_le_bytes());
     write_atomic(path, &b)
@@ -935,9 +947,10 @@ fn write_opt(path: &str, o: &Opt) -> Result<(), String> {
 fn read_opt(path: &str) -> Result<Opt, String> {
     let b = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     let bad = || format!("{}: not a valid training state file", path);
-    if b.len() < 28 || b[..8] != OPT_MAGIC {
+    if b.len() < 28 || (b[..8] != OPT_MAGIC && b[..8] != OPT_MAGIC_V1) {
         return Err(bad());
     }
+    let with_nets = b[..8] == OPT_MAGIC;
     let body = &b[..b.len() - 8];
     let mut c = [0u8; 8];
     c.copy_from_slice(&b[b.len() - 8..]);
@@ -985,7 +998,17 @@ fn read_opt(path: &str) -> Result<Opt, String> {
         let m = mv.pop().unwrap();
         adam.push((t, m, v));
     }
-    Ok(Opt { args, games, round, q_steps, pi_steps, pi_offered, elapsed, pi_debt, adam })
+    let mut nets = Vec::new();
+    if with_nets {
+        for _ in 0..2 {
+            let n = u64of(take(8)?) as usize;
+            if n > body.len() {
+                return Err(bad());
+            }
+            nets.push(take(n)?.to_vec());
+        }
+    }
+    Ok(Opt { args, games, round, q_steps, pi_steps, pi_offered, elapsed, pi_debt, adam, nets })
 }
 
 fn flatten(v: &[Vec<f32>]) -> Vec<f32> {
@@ -1072,17 +1095,22 @@ pub fn tiny_infoset_check(q: &Net, pi: &Net) -> [InfoCheck; 3] {
     res
 }
 
-/// One line saying what [`tiny_infoset_check`] found.
+/// One line saying what [`tiny_infoset_check`] found. It calls the exploitability
+/// figures exact only if no policy used hidden information and every answer of every
+/// policy was a probability distribution (`InfoCheck::ok`).
 pub fn infoset_line(c: &[InfoCheck; 3]) -> String {
-    let bad: u64 = c.iter().map(|x| x.mismatches).sum();
+    let leak: u64 = c.iter().map(|x| x.mismatches).sum();
+    let worst = c.iter().map(|x| x.max_sum_err).fold(0.0, f32::max);
+    let verdict = if c.iter().all(|x| x.ok()) {
+        format!(". The policies use no hidden information and every answer is a probability distribution (sums within {:.1e} of 1), so the exploitability figures are exact.", worst)
+    } else if leak > 0 {
+        ". HIDDEN INFORMATION IS BEING USED: the exploitability figures are NOT valid.".to_string()
+    } else {
+        ". SOME ANSWERS ARE NOT PROBABILITY DISTRIBUTIONS: the exploitability figures are NOT valid.".to_string()
+    };
     format!(
-        "information-set check: {} decision nodes, {} information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: {} (PI purify 0.1), {} (PI raw), {} (greedy Q){}",
-        c[0].nodes,
-        c[0].infosets,
-        c[0].mismatches,
-        c[1].mismatches,
-        c[2].mismatches,
-        if bad == 0 { ". The policies use no hidden information, so the exploitability figures are exact." } else { ". HIDDEN INFORMATION IS BEING USED: the exploitability figures are NOT valid." }
+        "information-set check: {} decision nodes, {} information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: {} (PI purify 0.1), {} (PI raw), {} (greedy Q); answers that are not a probability distribution (NaN, negative, or not summing to 1): {}, {}, {}{}",
+        c[0].nodes, c[0].infosets, c[0].mismatches, c[1].mismatches, c[2].mismatches, c[0].bad_dists, c[1].bad_dists, c[2].bad_dists, verdict
     )
 }
 
@@ -1111,9 +1139,12 @@ fn strength(cfg: &Cfg, ru: &Rules, q: &Net, pi: &Net, table: Option<&Table>) -> 
     }
 }
 
-/// The training loop of spec section 5. Writes checkpoints `OUT.q.ckpt`, `OUT.pi.ckpt`
-/// (full precision) and `OUT.opt` (optimiser state), and at the end the two finished
-/// networks `OUT-q.pnn` and `OUT-pi.pnn` in half precision.
+/// The training loop of spec section 5. A checkpoint is the one file `OUT.opt`
+/// (settings, counters, optimiser state and both networks at full precision), replaced
+/// by a single rename, so a run killed while saving resumes from the checkpoint before.
+/// `OUT.q.ckpt` and `OUT.pi.ckpt` are copies of the two networks for the other
+/// commands. At the end the finished networks go to `OUT-q.pnn` and `OUT-pi.pnn` in
+/// half precision.
 pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
     let ru = cfg.rules();
     let threads = cfg.threads.clamp(1, MAX_THREADS);
@@ -1137,8 +1168,30 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
     let (mut q_steps, mut pi_steps) = (0u64, 0u64);
     if cfg.resume {
         let opt = read_opt(&cfg.opt_path())?;
-        let q = Net::load_for(&cfg.q_ckpt(), &ru)?;
-        let p = Net::load_for(&cfg.pi_ckpt(), &ru)?;
+        let (q, p) = if opt.nets.len() == 2 {
+            // the state file is the whole checkpoint: weights, optimiser state and
+            // counters were written by one rename, so they belong together
+            let named = |e: String| format!("{}: {}", cfg.opt_path(), e);
+            (Net::from_bytes_for(&opt.nets[0], &ru).map_err(named)?, Net::from_bytes_for(&opt.nets[1], &ru).map_err(named)?)
+        } else {
+            // version 1: three files written one after another. Refuse a set that a
+            // kill between the writes left half old, half new.
+            let q = Net::load_for(&cfg.q_ckpt(), &ru)?;
+            let p = Net::load_for(&cfg.pi_ckpt(), &ru)?;
+            if q.games != opt.games || p.games != opt.games {
+                return Err(format!(
+                    "{}: the checkpoint files do not belong together ({} holds {} games, {} holds {}, {} holds {}); the run was interrupted while saving and cannot be resumed",
+                    cfg.out,
+                    cfg.q_ckpt(),
+                    q.games,
+                    cfg.pi_ckpt(),
+                    p.games,
+                    cfg.opt_path(),
+                    opt.games
+                ));
+            }
+            (q, p)
+        };
         if q.kind != KIND_Q || p.kind != KIND_PI || q.trunk != p.trunk || q.head != p.head {
             return Err("checkpoint files do not hold a Q and a PI network of the same shape".into());
         }
@@ -1217,8 +1270,11 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
         () => {{
             ql.net.games = games;
             pl.net.games = games;
-            write_atomic(&cfg.q_ckpt(), &ql.net.to_bytes(DTYPE_F32))?;
-            write_atomic(&cfg.pi_ckpt(), &pl.net.to_bytes(DTYPE_F32))?;
+            let (qb, pb) = (ql.net.to_bytes(DTYPE_F32), pl.net.to_bytes(DTYPE_F32));
+            // the two `.ckpt` files are copies for `palace eval --net` and `nn-exact`;
+            // a resume reads the state file only
+            write_atomic(&cfg.q_ckpt(), &qb)?;
+            write_atomic(&cfg.pi_ckpt(), &pb)?;
             write_opt(
                 &cfg.opt_path(),
                 &Opt {
@@ -1231,6 +1287,7 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
                     elapsed: elapsed0 + t0.elapsed().as_secs_f64(),
                     pi_debt,
                     adam: vec![(ql.t, flatten(&ql.m), flatten(&ql.v)), (pl.t, flatten(&pl.m), flatten(&pl.v))],
+                    nets: vec![qb, pb],
                 },
             )?;
         }};
@@ -1557,8 +1614,57 @@ pub fn bench(cfg: &Cfg, secs: f64) -> Result<(), String> {
         );
     }
     match rss_mb() {
-        Some(mb) => println!("resident memory now: {:.0} MB (run under `/usr/bin/time -l` for the peak)", mb),
+        Some(mb) => println!("resident memory now: {:.0} MB (for the peak run under `/usr/bin/time -l` and read 'peak memory footprint'; 'maximum resident set size' reads low when the machine is short of memory)", mb),
         None => println!("resident memory: could not read it from ps"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A state file of version 1 holds no networks: a resume reads them from the two
+    /// `.ckpt` files, which were written before it one after another. It must still
+    /// resume, and must refuse a set whose files come from different checkpoints.
+    #[test]
+    fn version_1_state_file_resumes_only_with_its_own_networks() {
+        let dir = "target/nn-test-v1";
+        std::fs::remove_dir_all(dir).ok();
+        let cli: Vec<String> = format!("--rules tiny --games 4000 --threads 1 --final-pi-steps 5 --eval-every 0 --quiet 1 --out {}/run", dir).split_whitespace().map(|x| x.to_string()).collect();
+        let c = Cfg::from_args(&cli).unwrap();
+        let o = train(&c).unwrap();
+
+        // rewrite the state file as version 1
+        let mut opt = read_opt(&c.opt_path()).unwrap();
+        assert_eq!(opt.nets.len(), 2);
+        assert!(Net::from_bytes(&opt.nets[0]).unwrap() == o.q && Net::from_bytes(&opt.nets[1]).unwrap() == o.pi);
+        opt.nets.clear();
+        write_opt(&c.opt_path(), &opt).unwrap();
+        let mut b = std::fs::read(c.opt_path()).unwrap();
+        b[..8].copy_from_slice(&OPT_MAGIC_V1);
+        let n = b.len() - 8;
+        let sum = fnv64(&b[..n]);
+        b[n..].copy_from_slice(&sum.to_le_bytes());
+        std::fs::write(c.opt_path(), &b).unwrap();
+        assert!(read_opt(&c.opt_path()).unwrap().nets.is_empty());
+
+        let resume: Vec<String> = format!("--resume {}/run --quiet 1", dir).split_whitespace().map(|x| x.to_string()).collect();
+        let r = Cfg::from_args(&resume).unwrap();
+        let o2 = train(&r).unwrap();
+        assert!(o2.games == 4000 && o2.session_games == 0 && o2.q == o.q && o2.pi == o.pi);
+        // that run saved in the current format again
+        assert_eq!(read_opt(&c.opt_path()).unwrap().nets.len(), 2);
+
+        // version 1 again, with a Q file from another moment of the run
+        std::fs::write(c.opt_path(), &b).unwrap();
+        let mut q = o.q.clone();
+        q.games += 2000;
+        std::fs::write(c.q_ckpt(), q.to_bytes(DTYPE_F32)).unwrap();
+        match train(&r) {
+            Err(e) => assert!(e.contains("do not belong together"), "{}", e),
+            Ok(_) => panic!("a torn version 1 checkpoint was accepted"),
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
 }

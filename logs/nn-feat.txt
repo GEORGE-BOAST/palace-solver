@@ -1,0 +1,56 @@
+Gate 2 of the neural-solver spec (docs/neural-solver-spec.md, section 6): the reference numbers of section 9
+from committed code. Run on 2026-12-25 on an 8 GB Apple M1 shared with other work, `nice -n 10`.
+
+What it is: the 8-card mini-game with a hash table keyed by the whole Obs in place of the network, so that what
+is measured is the inputs and the training method, with no approximation error (src/nnfeat.rs). Every figure is
+an exact exploitability in game points from the best response of src/exact.rs (0.02 = one percentage point of
+win chance).
+
+Part 1 runs the two existing table trainers on Obs keys on 3 threads; they are not repeatable to the last digit.
+Part 2 is a learner written for this command, on one thread and repeatable from its seed. It is not the
+throwaway harness the figures of spec section 9 came from (that was never committed), so this is a second,
+independent measurement of the same things, not a re-run. The settings (epsilon 0.05 as in nn-train, values
+moved towards results by max(1/n, 0.01)) were the first ones tried; no other setting was run. The uniform-
+weighting rows replay the games of the linear-weighting rows with the same seeds (the weighting only changes
+how the recorded best moves are averaged), so their greedy-table column is the same by construction.
+
+Against section 9 of the spec (figures there / here):
+  feature floor, probe trainer on Obs keys, 1M / 4M games          0.0005 / 0.0001      0.0012 / 0.0002
+  value-table trainer on Obs keys, 1M / 4M / 16M games             0.0133 / 0.0049 / 0.0026      0.0084 / 0.0052 / 0.0043
+  average of the best moves, linear weighting, 3 seeds, 1M / 4M    0.013-0.022 / 0.008-0.010     0.009-0.012 / 0.008-0.010
+  the same, uniform weighting, 1M / 4M                             0.016-0.029 / 0.010-0.013     0.010-0.012 / 0.009-0.011
+  greedy value table                                               0.0057 to 0.0414, not monotone      0.0071 to 0.0357, not monotone
+The gate asked for a feature floor below 0.005 and a tabular average policy below 0.02 at 4M games: both met.
+The conclusions of section 9 hold on this second measurement: the inputs are enough for the mini-game, the
+greedy value table does not settle (seed 3 is at 0.0143 after 1M games and 0.0357 after 4M), and the average
+of its best moves falls steadily and is under the target from 1M games on in all six runs.
+(Section 9 does not say whether its average-policy figures used purify; both are printed here, the raw one in
+round brackets.)
+
+Memory: 'maximum resident set size' and 'peak memory footprint' are the two lines of /usr/bin/time -l, in bytes.
+
+$ /usr/bin/time -l nice -n 10 ./target/release/palace nn-feat
+nn-feat: mini-game, a table keyed by the whole Obs in place of the network; exact exploitability in game points
+reference (logs/exact.txt): exact CFR+ 0.0005, casual heuristic 0.107, uniform random 0.540; target 0.02
+1. feature floor: the existing table trainers on Obs keys (3 threads, so not repeatable to the last digit)
+   probe trainer                             250000 games,   6345 keys: 0.0039 (BR +0.4304 / -0.4227)  433.2ms
+   probe trainer                            1000000 games,   8100 keys: 0.0012 (BR +0.4288 / -0.4264)  1.6s
+   probe trainer                            4000000 games,  10166 keys: 0.0002 (BR +0.4286 / -0.4283)  6.1s
+   value-table trainer (regret matching)    1000000 games,   5494 keys: 0.0084 (BR +0.4324 / -0.4156)  6.6s
+   value-table trainer (regret matching)    4000000 games,   6163 keys: 0.0052 (BR +0.4324 / -0.4221)  8.0s
+   value-table trainer (regret matching)   16000000 games,   7012 keys: 0.0043 (BR +0.4351 / -0.4265)  13.8s
+2. the method with tables: self-play as in nn-train (best-scoring move, epsilon 0.05), values moved towards results by max(1/n, 0.01), one thread
+   columns: average of the best-scoring moves with purify 0.1 (the PI stand-in, headline), the same raw, greedy value table (the Q stand-in)
+   linear weighting  seed 1:    250000 games 0.0154 (0.0200) [0.0071]   1000000 games 0.0092 (0.0120) [0.0071]   4000000 games 0.0082 (0.0112) [0.0071]  7073 keys  17.9s
+   linear weighting  seed 2:    250000 games 0.0369 (0.0419) [0.0357]   1000000 games 0.0115 (0.0152) [0.0071]   4000000 games 0.0098 (0.0125) [0.0071]  7293 keys  22.1s
+   linear weighting  seed 3:    250000 games 0.0294 (0.0361) [0.0071]   1000000 games 0.0103 (0.0116) [0.0143]   4000000 games 0.0087 (0.0112) [0.0357]  7218 keys  26.3s
+   uniform weighting seed 1:    250000 games 0.0200 (0.0292) [0.0071]   1000000 games 0.0103 (0.0151) [0.0071]   4000000 games 0.0087 (0.0119) [0.0071]  7073 keys  30.6s
+   uniform weighting seed 2:    250000 games 0.0434 (0.0505) [0.0357]   1000000 games 0.0117 (0.0187) [0.0071]   4000000 games 0.0105 (0.0130) [0.0071]  7293 keys  34.8s
+   uniform weighting seed 3:    250000 games 0.0282 (0.0404) [0.0071]   1000000 games 0.0105 (0.0145) [0.0143]   4000000 games 0.0091 (0.0118) [0.0357]  7218 keys  38.9s
+   at   250000 games: average policy (purify 0.1) 0.0154 to 0.0369 linear, 0.0200 to 0.0434 uniform; greedy table 0.0071 to 0.0357 over all 6 runs
+   at  1000000 games: average policy (purify 0.1) 0.0092 to 0.0115 linear, 0.0103 to 0.0117 uniform; greedy table 0.0071 to 0.0143 over all 6 runs
+   at  4000000 games: average policy (purify 0.1) 0.0082 to 0.0098 linear, 0.0087 to 0.0105 uniform; greedy table 0.0071 to 0.0357 over all 6 runs
+gate 2: feature floor (probe trainer, 4,000,000 games) 0.0002, needed below 0.005: met; tabular average policy, linear weighting, purify 0.1, worst of 3 seeds at 4000000 games 0.0098, needed below 0.02: met
+       38.94 real        64.72 user         0.32 sys
+             6799360  maximum resident set size
+             5865880  peak memory footprint

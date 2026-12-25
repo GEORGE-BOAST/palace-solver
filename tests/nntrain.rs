@@ -315,6 +315,65 @@ fn self_play_records_are_sound_and_repeatable() {
     }
 }
 
+/// The result stored with each decision is the result for the player who made it.
+/// `Step` does not say who moved, so the test plays every game a second time beside
+/// `play_one`: the same random numbers, the recorded moves, its own note of the seat at
+/// each decision, and the winner read from the final state.
+#[test]
+fn self_play_results_go_to_the_seat_that_moved() {
+    let _g = lock();
+    let (eps, eps_setup) = (0.2f32, 0.3f32);
+    for ru in [Rules::tiny(), Rules::house(2), Rules::house(3), Rules::house(4)] {
+        let q = Net::new(KIND_Q, &ru, &[32, 32], &[16], 71);
+        let lose = -1.0 / (ru.n_players as f32 - 1.0);
+        let (mut wins, mut losses, mut draws) = (0u32, 0u32, 0u32);
+        let mut winners = HashSet::new();
+        for net in [Some(&q), None] {
+            for g in 0..60u64 {
+                let seed = 1000 + 17 * g;
+                let mut steps = Vec::new();
+                let (plies, winner) = play_one(&ru, net, eps, eps_setup, &mut Rng::new(seed), &mut steps);
+                // the second playing of the same game
+                let mut rng = Rng::new(seed);
+                let mut s = State::new(&ru, &mut rng);
+                let mut m = Moves::new();
+                let mut seats = Vec::new();
+                while !s.is_over() {
+                    s.legal(&ru, &mut m);
+                    if m.n == 1 {
+                        s.apply(&ru, m.a[0], &mut rng);
+                        continue;
+                    }
+                    let st = &steps[seats.len()];
+                    assert!(st.obs == Obs::from_state(&ru, &s, s.turn as usize), "the record is not what the mover saw");
+                    seats.push(s.turn as usize);
+                    // the random numbers play_one draws for its exploration choice
+                    let e = if net.is_none() { 0.25 } else if s.stage == SETUP { eps_setup } else { eps };
+                    if rng.f32() < e {
+                        rng.below(m.n as u32);
+                    }
+                    s.apply(&ru, m.a[st.taken as usize], &mut rng);
+                }
+                assert_eq!((seats.len(), s.ply, s.winner), (steps.len(), plies, winner), "the second playing took another course");
+                winners.insert(winner);
+                for (st, &seat) in steps.iter().zip(&seats) {
+                    let want = if winner < 0 { 0.0 } else if winner as usize == seat { 1.0 } else { lose };
+                    assert_eq!(st.ret, want, "seat {} got {} in a game won by {}", seat, st.ret, winner);
+                    match want {
+                        w if w == 1.0 => wins += 1,
+                        w if w == 0.0 => draws += 1,
+                        _ => losses += 1,
+                    }
+                }
+            }
+        }
+        // the check had both signs to look at, and more than one seat won (an untrained
+        // network draws most full games at the action cap; the heuristic games end)
+        println!("{} players: decisions of the winner {}, of a loser {}, of drawn games {}; winning seats {:?}", ru.n_players, wins, losses, draws, winners);
+        assert!(wins > 0 && losses > 0 && winners.iter().filter(|&&w| w >= 0).count() >= 2, "{} wins, {} losses, {} drawn, winners {:?}", wins, losses, draws, winners);
+    }
+}
+
 fn args(s: &str) -> Vec<String> {
     s.split_whitespace().map(|x| x.to_string()).collect()
 }
@@ -412,6 +471,7 @@ fn short_training_run_and_resume() {
     plays_legal_games(&ru, &pi, 0.1, 2000, 3);
     // the full-precision checkpoint is what training left in memory
     assert!(Net::load_for(&c.q_ckpt(), &ru).unwrap() == o.q && Net::load_for(&c.pi_ckpt(), &ru).unwrap() == o.pi);
+    let state_at_30000 = std::fs::read(c.opt_path()).unwrap();
 
     // resume with a larger budget: settings come from the state file
     let r = Cfg::from_args(&args(&format!("--resume {}/run --games 40000 --quiet 1", dir))).unwrap();
@@ -424,6 +484,24 @@ fn short_training_run_and_resume() {
     let o3 = train(&r).unwrap();
     assert_eq!((o3.games, o3.session_games), (40000, 0));
     assert!(o3.q == o2.q);
+
+    // a checkpoint is one file. Put the older state file beside the newer network
+    // files, as a kill in the middle of saving could once leave them: the resumed run
+    // must carry on from the older checkpoint as a whole (its weights, its optimiser
+    // state, its game count), not mix it with the newer weights.
+    std::fs::write(r.opt_path(), &state_at_30000).unwrap();
+    assert_eq!(Net::load_for(&r.q_ckpt(), &ru).unwrap().games, 40000);
+    let t = Cfg::from_args(&args(&format!("--resume {}/run --quiet 1", dir))).unwrap();
+    assert_eq!(t.games, 30000);
+    let o4 = train(&t).unwrap();
+    assert_eq!((o4.games, o4.session_games), (30000, 0));
+    assert!(o4.q == o.q && o4.pi == o.pi, "the resumed run did not start from the weights of its own checkpoint");
+    assert!(Net::load_for(&t.q_ckpt(), &ru).unwrap() == o.q && Net::load_for(&t.pi_ckpt(), &ru).unwrap() == o.pi);
+    // and it trains on from there
+    let t = Cfg::from_args(&args(&format!("--resume {}/run --games 34000 --quiet 1", dir))).unwrap();
+    let o5 = train(&t).unwrap();
+    assert_eq!((o5.games, o5.session_games), (34000, 4000));
+    assert!(o5.q != o.q && o5.q_loss.is_finite());
 
     // a damaged state file is refused
     let mut b = std::fs::read(r.opt_path()).unwrap();
@@ -457,13 +535,6 @@ fn short_full_game_run() {
     }
 }
 
-// -------------------------------------------------- 17. learning smoke test, 60 seconds
-
-/// `cargo test --release --test nntrain -- --ignored --nocapture smoke_60s`
-/// Sixty seconds of mini-game training on six threads from a fixed seed. The run must
-/// complete, both networks must play legal games, and PI (purify 0.1) must be clearly
-/// better than uniform random play (0.54) in the exact check. The bound is loose on
-/// purpose; the real figure comes from a full run and `palace nn-exact`.
 // ------------------------------------------------- information-set check of a policy
 
 /// The exact exploitability calls a policy on full states. This is the check that the
@@ -473,6 +544,7 @@ fn short_full_game_run() {
 #[test]
 fn infoset_check_passes_networks_and_catches_a_peeking_policy() {
     use palace::exact::infoset_check;
+    use std::collections::HashMap;
     let _g = lock();
     let ru = Rules::tiny();
     let mut q = Net::new(KIND_Q, &ru, &[16, 16], &[8], 5);
@@ -483,17 +555,41 @@ fn infoset_check_passes_networks_and_catches_a_peeking_policy() {
     for x in &c {
         assert_eq!(x.mismatches, 0, "a network policy used hidden information: {:?}", x);
         assert!(x.nodes > 100_000 && x.infosets > 10_000 && x.infosets < x.nodes, "{:?}", x);
-        assert!(x.max_sum_err < 1e-4, "{:?}", x);
+        assert!(x.bad_dists == 0 && x.max_sum_err < 1e-4 && x.ok(), "{:?}", x);
     }
     assert!(infoset_line(&c).contains("no hidden information"));
-    // the networks are not constant: over the information sets they pick different moves
+    // "0 mismatches" must not be the trivial pass of a policy that ignores what it is
+    // shown: each of the three policies gives different answers at information sets
+    // that offer the same moves. Checked on the first 20,000 answers of a tree walk.
+    for (name, net, purify) in [("PI purify 0.1", &pi, 0.1f32), ("PI raw", &pi, 0.0), ("greedy Q", &q, 0.0)] {
+        let pol = NnPolicy { net, purify, label: String::new() };
+        let seen: Mutex<(u32, HashMap<Vec<Action>, Vec<u32>>, u32, u32)> = Mutex::new((0, HashMap::new(), 0, 0));
+        infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| {
+            pol.strategy(&ru, s, m, p);
+            let mut g = seen.lock().unwrap();
+            if m.n > 1 && g.0 < 20_000 {
+                g.0 += 1;
+                let bits: Vec<u32> = p[..m.n].iter().map(|x| x.to_bits()).collect();
+                let first = g.1.entry(m.a[..m.n].to_vec()).or_insert_with(|| bits.clone()).clone();
+                if first == bits {
+                    g.2 += 1;
+                } else {
+                    g.3 += 1;
+                }
+            }
+        });
+        let g = seen.lock().unwrap();
+        println!("{}: {} move lists among {} answers; {} answers equal to the first for their move list, {} different", name, g.1.len(), g.0, g.2, g.3);
+        assert!(g.0 == 20_000 && g.3 > 1000, "{} answers almost the same everywhere: {} of {} differ", name, g.3, g.0);
+    }
+    // an honest policy made by hand passes too, over the same nodes
     let honest = infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| {
         s.legal(&ru, m);
         for i in 0..m.n {
             p[i] = 1.0 / m.n as f32;
         }
     });
-    assert_eq!(honest.mismatches, 0);
+    assert!(honest.ok());
     assert_eq!((honest.nodes, honest.infosets), (c[0].nodes, c[0].infosets));
     // a cheat: the move depends on the opponent's hidden hand
     let peek = infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| {
@@ -504,10 +600,171 @@ fn infoset_check_passes_networks_and_catches_a_peeking_policy() {
             p[i] = if i == k { 1.0 } else { 0.0 };
         }
     });
-    assert!(peek.mismatches > 1000 && peek.max_diff == 1.0, "the check missed a policy that reads the opponent's hand: {:?}", peek);
+    assert!(peek.mismatches > 1000 && peek.max_diff == 1.0 && !peek.ok(), "the check missed a policy that reads the opponent's hand: {:?}", peek);
+    assert!(peek.bad_dists == 0);
+    let mut cheat = c;
+    cheat[1] = peek;
+    assert!(infoset_line(&cheat).contains("NOT valid") && !infoset_line(&cheat).contains("are exact"));
     println!("information-set check: {} nodes, {} information sets; networks 0 mismatches, peeking policy {} mismatches", c[0].nodes, c[0].infosets, peek.mismatches);
 }
 
+/// The exact figures are only true for a policy whose answers are probability
+/// distributions. One that returns a NaN, a negative number or probabilities that do
+/// not sum to 1 loses lines of play in the best-response walk, which makes it look
+/// harder to exploit than it is. Such a policy must get NaN, not a number, and the
+/// information-set check must report it and must not call the figures exact.
+#[test]
+fn exact_check_refuses_answers_that_are_not_distributions() {
+    use palace::exact::{dist_err, exploitability, infoset_check, DIST_TOL};
+    let _g = lock();
+    let ru = Rules::tiny();
+    assert!(dist_err(&[0.25, 0.75]) <= DIST_TOL && dist_err(&[1.0]) == 0.0);
+    assert!(dist_err(&[f32::NAN, 1.0]) == f32::INFINITY && dist_err(&[1.5, -0.5]) == f32::INFINITY && dist_err(&[f32::INFINITY]) == f32::INFINITY);
+    assert!((dist_err(&[0.25, 0.25]) - 0.5).abs() < 1e-6 && dist_err(&[0.6, 0.6]) > DIST_TOL);
+
+    // uniform play, the reference: a number, and the known one (logs/exact.txt)
+    let uniform = |s: &State, m: &mut Moves, p: &mut [f32; 72]| {
+        s.legal(&ru, m);
+        for i in 0..m.n {
+            p[i] = 1.0 / m.n as f32;
+        }
+    };
+    let (e, _, _) = exploitability(&ru, &uniform);
+    assert!((e - 0.5403).abs() < 1e-3, "uniform random play: {}", e);
+    let good = infoset_check(&ru, &uniform);
+    assert!(good.ok() && good.bad_dists == 0 && good.max_sum_err < 1e-5);
+
+    // uniform play spoiled in three ways, each only where the mover holds exactly two
+    // cards and has a choice, so most of the tree is still answered properly
+    let rr = &ru;
+    let spoil = |kind: u8| {
+        move |s: &State, m: &mut Moves, p: &mut [f32; 72]| {
+            s.legal(rr, m);
+            for i in 0..m.n {
+                p[i] = 1.0 / m.n as f32;
+            }
+            let held: u32 = s.hand[s.turn as usize].iter().map(|&c| c as u32).sum();
+            if m.n > 1 && held == 2 {
+                match kind {
+                    0 => p[0] = f32::NAN,
+                    1 => p[0] = 0.0,
+                    _ => {
+                        p[0] += 1.0;
+                        p[1] -= 1.0;
+                    }
+                }
+            }
+        }
+    };
+    for (kind, what) in [(0u8, "a NaN"), (1, "a sum below 1"), (2, "a negative probability")] {
+        let f = spoil(kind);
+        let c = infoset_check(&ru, &f);
+        assert!(c.bad_dists > 100 && !c.ok(), "{}: {:?}", what, c);
+        assert_eq!(c.mismatches, 0, "{}: the spoiled policy still answers from the information set", what);
+        assert!(c.max_sum_err > DIST_TOL && !c.max_sum_err.is_nan(), "{}: {:?}", what, c);
+        let line = infoset_line(&[good, c, good]);
+        assert!(line.contains("NOT valid") && !line.contains("are exact"), "{}: {}", what, line);
+        let (e, b0, b1) = exploitability(&ru, &f);
+        assert!(e.is_nan() && b0.is_nan() && b1.is_nan(), "{}: exploitability {} ({} / {}) instead of NaN", what, e, b0, b1);
+        println!("{}: {} of {} answers are not distributions; exploitability reported as {}", what, c.bad_dists, c.nodes, e);
+    }
+    assert!(infoset_line(&[good, infoset_check(&ru, &spoil(0)), good]).contains("NOT PROBABILITY DISTRIBUTIONS"));
+
+    // A network cannot be such a policy, whatever its weights: `nn::softmax` and the
+    // best-move search turn scores that are not finite into one certain move. With a
+    // NaN in the output bias of both networks every score is NaN, every answer is
+    // still a distribution, and the figures are true numbers for a (bad) policy.
+    let mut pi = Net::new(KIND_PI, &ru, &[16, 16], &[8], 6);
+    let mut q = Net::new(KIND_Q, &ru, &[16, 16], &[8], 5);
+    for net in [&mut pi, &mut q] {
+        let mut t = net.tensors_mut();
+        let last = t.len() - 1;
+        t[last][0] = f32::NAN;
+    }
+    let mut sc = [0f32; 72];
+    let mut m = Moves::new();
+    let s0 = State::new(&ru, &mut Rng::new(1));
+    s0.legal(&ru, &mut m);
+    pi.scores(&ru, &Obs::from_state(&ru, &s0, s0.turn as usize), &m, &mut sc);
+    assert!(m.n > 1 && sc[..m.n].iter().all(|x| x.is_nan()), "the NaN did not reach the scores");
+    let c = tiny_infoset_check(&q, &pi);
+    let r = tiny_exploitability(&q, &pi);
+    println!("networks whose every score is NaN: bad answers {} / {} / {}, exploitability {:.4} / {:.4} / {:.4}", c[0].bad_dists, c[1].bad_dists, c[2].bad_dists, r[0].0, r[1].0, r[2].0);
+    assert!(c.iter().all(|x| x.ok()) && r.iter().all(|x| x.0.is_finite() && x.0 > 0.25));
+}
+
+// ------------------------------------------- the tabular stand-in of `palace nn-feat`
+
+/// The table-based learner behind `palace nn-feat` (gate 2 of the spec): repeatable
+/// from its seed, its policies are probability distributions that depend on the
+/// mover's information set only, and 250,000 games bring the averaged policy well
+/// under the casual heuristic (0.107). The full figures are in logs/nn-feat.txt.
+#[test]
+fn tabular_stand_in_learns_and_is_repeatable() {
+    use palace::exact::infoset_check;
+    use palace::nnfeat::{Tab, TabCfg};
+    let _g = lock();
+    let ru = Rules::tiny();
+    let cfg = TabCfg { eps: 0.05, step: 0.01, linear: true, seed: 1 };
+    let mut a = Tab::new(cfg);
+    a.play(&ru, 250_000);
+    let ra = a.exploitability(&ru);
+    // the same games in two parts give the same tables
+    let mut b = Tab::new(cfg);
+    b.play(&ru, 100_000);
+    b.play(&ru, 150_000);
+    assert_eq!((a.games, a.infosets()), (b.games, b.infosets()));
+    assert_eq!(ra, b.exploitability(&ru));
+    let mut c = Tab::new(TabCfg { seed: 2, ..cfg });
+    c.play(&ru, 250_000);
+    assert!(c.exploitability(&ru) != ra, "another seed gave the same result");
+    println!("tabular stand-in, 250,000 games, {} keys: average policy purify 0.1 {:.4}, raw {:.4}, greedy table {:.4}", a.infosets(), ra[0], ra[1], ra[2]);
+    assert!(ra[0] < 0.05 && ra[1] < 0.06 && ra[2] < 0.1, "{:?}", ra);
+    for purify in [0.1, 0.0] {
+        let chk = infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| a.average(&ru, s, m, p, purify));
+        assert!(chk.ok() && chk.nodes > 100_000, "{:?}", chk);
+    }
+    let chk = infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| a.greedy(&ru, s, m, p));
+    assert!(chk.ok(), "{:?}", chk);
+}
+
+// ------------------------------------------------------------------ 17. learning test
+
+/// Self-play learning must work, not only run: 150,000 mini-game games from random
+/// weights on six threads, then the exact check. Both the averaged policy network
+/// (purify 0.1) and the greedy value network must come out below 0.25, where uniform
+/// random play is at 0.540. Five seeds measured 0.049 to 0.104 for PI and 0.007 to
+/// 0.043 for greedy Q at this length, so the bound has room for the run-to-run
+/// differences of a six-thread run; it does not ask for the casual heuristic's 0.107.
+/// The real figure comes from a full run and `palace nn-exact`.
+#[test]
+fn self_play_learns_the_mini_game() {
+    let _g = lock();
+    let ru = Rules::tiny();
+    let dir = fresh_dir("learn");
+    let c = Cfg::from_args(&args(&format!("--rules tiny --games 150000 --threads 6 --seed 1 --final-pi-steps 300 --eval-every 0 --quiet 1 --out {}/run", dir))).unwrap();
+    let o = train(&c).unwrap();
+    assert_eq!((o.games, o.skipped_steps), (150000, 0));
+    let q = Net::load_for(&c.q_final(), &ru).unwrap();
+    let pi = Net::load_for(&c.pi_final(), &ru).unwrap();
+    let r = tiny_exploitability(&q, &pi);
+    let chk = tiny_infoset_check(&q, &pi);
+    println!(
+        "150,000 games in {:.1} s: exact exploitability PI purify 0.1 {:.4}, PI raw {:.4}, greedy Q {:.4} (uniform random 0.540); Q loss {:.4}, PI loss {:.4}",
+        o.secs, r[0].0, r[1].0, r[2].0, o.q_loss, o.pi_loss
+    );
+    assert!(chk.iter().all(|x| x.ok()), "{}", infoset_line(&chk));
+    assert!(r[0].0 < 0.25, "PI (purify 0.1) exploitability {:.4} after 150,000 games", r[0].0);
+    assert!(r[2].0 < 0.25, "greedy Q exploitability {:.4} after 150,000 games", r[2].0);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `cargo test --release --test nntrain -- --ignored --nocapture smoke_60s`
+/// Sixty seconds of mini-game training on six threads from a fixed seed. The run must
+/// stop on the clock, both networks must play legal games, and PI (purify 0.1) must be
+/// clearly better than uniform random play (0.54) in the exact check. The bound is
+/// loose on purpose; the real figure comes from a full run and `palace nn-exact`.
+/// (`self_play_learns_the_mini_game` is the form of this test that runs by default.)
 #[test]
 #[ignore]
 fn smoke_60s() {
@@ -529,7 +786,11 @@ fn smoke_60s() {
         o.q_loss,
         o.pi_loss
     );
-    assert!(o.secs >= 60.0 && o.secs < 90.0, "the run took {:.1} s", o.secs);
+    // the 60 s cover the games; the 3,000 final PI steps come on top (5 to 15 s here,
+    // more on a busy machine). The game budget alone would take several minutes, so
+    // the upper bound still shows that the clock stopped the run.
+    assert!(o.secs >= 60.0 && o.secs < 150.0, "the run took {:.1} s", o.secs);
+    assert!(o.games < 8_000_000, "the run ended on its game budget, not on the clock");
     assert_eq!(o.skipped_steps, 0);
     let q = Net::load_for(&c.q_final(), &ru).unwrap();
     let pi = Net::load_for(&c.pi_final(), &ru).unwrap();
@@ -539,6 +800,7 @@ fn smoke_60s() {
     }
     let r = tiny_exploitability(&q, &pi);
     println!("exact exploitability after 60 s (half-precision files): PI purify 0.1 {:.4}, PI raw {:.4}, greedy Q {:.4}", r[0].0, r[1].0, r[2].0);
+    println!("{}", infoset_line(&tiny_infoset_check(&q, &pi)));
     assert!(r[0].0 < 0.25, "PI exploitability {:.4}", r[0].0);
     std::fs::remove_dir_all(&dir).ok();
 }

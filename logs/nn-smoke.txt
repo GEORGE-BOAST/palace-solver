@@ -1,25 +1,34 @@
 Measured 2026-12-25 on an 8 GB Apple M1 shared with other work. A 60-second test run, not the stage-0 gate run.
 Six-thread runs are not repeatable (and this one stops on the clock), so the figures move from run to run.
-Peak memory is the 'maximum resident set size' line, in bytes (the test program alone, already compiled).
 
-$ /usr/bin/time -l cargo test --release --test nntrain -- --ignored --nocapture smoke_60s
+The test program is run directly (its path is the "Executable" line of `cargo test --release --test nntrain
+--no-run`), so both memory lines of /usr/bin/time -l, in bytes, belong to the test and not to cargo. Read the
+'peak memory footprint'; 'maximum resident set size' reads low on this machine when it is short of memory.
+An earlier version of this log ran the test through cargo: 834,000 games, PI purify 0.1 0.0095, and a resident
+figure of 95 MB beside a footprint line that was cargo's own.
+
+$ /usr/bin/time -l nice -n 10 TEST-PROGRAM --ignored --nocapture smoke_60s
 running 1 test
 nn-train: tiny rules, 2 players, trunk [128, 128], head 64, 92929 weights per network, 6 threads, seed 1
 budget: 8000000 games, 60 s; batch 512, round 2000 games, Q ring 200000, PI reservoir 500000 (recency 2), reuse 2, pi-ratio 1, prior none
-    130000 games      10 s    12826 games/s  Q loss 0.2979  PI loss 0.2957  eps 0.050/0.050  lr 8.50e-4  7.7 actions/game  0.1% drawn  ring 200000/200000  reservoir 500000/500000
-    278000 games      20 s    14645 games/s  Q loss 0.2875  PI loss 0.3011  eps 0.050/0.050  lr 6.98e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
-    412000 games      30 s    13248 games/s  Q loss 0.2712  PI loss 0.3141  eps 0.050/0.050  lr 5.47e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
-    550000 games      40 s    13729 games/s  Q loss 0.2742  PI loss 0.3098  eps 0.050/0.050  lr 3.96e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
-    688000 games      51 s    13658 games/s  Q loss 0.2789  PI loss 0.3009  eps 0.050/0.050  lr 2.44e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
-3000 final PI steps on 500000 stored records: mean loss 0.2769
-done: 834000 games in total, 834000 this session in 65 s (12854 games/s; playing 3 s, learning 61 s). Saved target/nn-test-smoke/smoke-q.pnn and target/nn-test-smoke/smoke-pi.pnn.
-smoke run: 834000 games in 64.9 s (12854 games/s); playing 3.2 s, learning 61.4 s; 16949 Q steps, 19949 PI steps; 307554 samples/s while learning; Q loss 0.2767, PI loss 0.2769
+    140000 games      10 s    13826 games/s  Q loss 0.2966  PI loss 0.2934  eps 0.050/0.050  lr 8.50e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    292000 games      20 s    15075 games/s  Q loss 0.2831  PI loss 0.3059  eps 0.050/0.050  lr 6.99e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    442000 games      30 s    14983 games/s  Q loss 0.2764  PI loss 0.3211  eps 0.050/0.050  lr 5.49e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    596000 games      40 s    15297 games/s  Q loss 0.2750  PI loss 0.3217  eps 0.050/0.050  lr 3.98e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+    752000 games      50 s    15438 games/s  Q loss 0.2708  PI loss 0.3113  eps 0.050/0.050  lr 2.46e-4  7.7 actions/game  0.0% drawn  ring 200000/200000  reservoir 500000/500000
+test smoke_60s has been running for over 60 seconds
+3000 final PI steps on 500000 stored records: mean loss 0.2925
+done: 898000 games in total, 898000 this session in 67 s (13485 games/s; playing 3 s, learning 63 s). Saved target/nn-test-smoke/smoke-q.pnn and target/nn-test-smoke/smoke-pi.pnn.
+smoke run: 898000 games in 66.6 s (13485 games/s); playing 3.2 s, learning 63.2 s; 18284 Q steps, 21284 PI steps; 320633 samples/s while learning; Q loss 0.2746, PI loss 0.2925
 greedy Q: 20,000 legal games, 7.7 actions per game, 0.0% drawn
 PI raw: 20,000 legal games, 7.7 actions per game, 0.0% drawn
 PI purify 0.1: 20,000 legal games, 7.7 actions per game, 0.0% drawn
-exact exploitability after 60 s (half-precision files): PI purify 0.1 0.0095, PI raw 0.0127, greedy Q 0.0071
+exact exploitability after 60 s (half-precision files): PI purify 0.1 0.0068, PI raw 0.0105, greedy Q 0.0071
+information-set check: 259657 decision nodes, 234010 information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: 0 (PI purify 0.1), 0 (PI raw), 0 (greedy Q); answers that are not a probability distribution (NaN, negative, or not summing to 1): 0, 0, 0. The policies use no hidden information and every answer is a probability distribution (sums within 2.4e-7 of 1), so the exploitability figures are exact.
 test smoke_60s ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 66.33s
-       66.50 real       260.27 user         8.74 sys
-            95043584  maximum resident set size
-             6079016  peak memory footprint
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 70.00s
+
+       70.22 real       271.36 user         8.72 sys
+           205422592  maximum resident set size
+           221594200  peak memory footprint
