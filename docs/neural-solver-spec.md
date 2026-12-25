@@ -1,7 +1,8 @@
 # Neural solver: technical spec for stages 0 and 1a (laptop only)
 
-Status: spec written 2026-12-23; code built up to the training loop, no long run yet
-(section 12 says what exists and where it differs).  It implements stages 0 and 1a of
+Status: spec written 2026-12-23; code built up to the training loop (section 12 says
+what exists and where it differs). The mini-game check, goal 1 below, was run on
+2026-12-25 and passed (section 13). The two-player run, goal 2, has not been made.  It implements stages 0 and 1a of
 [neural-solver-design.md](neural-solver-design.md) and replaces that note wherever the
 two disagree (section 1 lists the differences).
 
@@ -618,8 +619,8 @@ network pass, which is what makes a laptop run of several million games possible
 ## 12. As built (2026-12-25)
 
 Build steps 1 to 3 of section 8 are done except for the two commands listed under "not
-built". No long run has been made: the mini-game gate run (step 4) and the stage 1a run
-(step 5) are still to do, and no trained network is committed.
+built". Step 4, the mini-game gate run, is in section 13. The stage 1a run (step 5) is
+still to do.
 
 Where the code differs from the text above:
 
@@ -651,4 +652,71 @@ is `#[ignore]`d: `cargo test --release --test nntrain -- --ignored --nocapture s
 Measured speed and memory: `logs/nn-bench.txt` and `logs/nn-smoke.txt`. The learner is
 slower than the kernel estimate of section 5.3 (see the log for the figures), so the
 games-per-hour planning figure should be taken from the log, not from that section.
+
+## 13. Mini-game gate result (2026-12-25)
+
+Gate 4 of section 6, with the settings of section 5.1 unchanged: `palace nn-train
+--rules tiny --games 8000000 --threads 6 --seed 1`, an exact check every 500,000 games.
+Full output: `logs/nn-mini.txt` (the spec named `logs/nn-exact.txt`; the file is called
+`nn-mini.txt`). The two finished networks of that run are committed as
+`strategy/nn/tiny-pi.pnn` and `strategy/nn/tiny-q.pnn` (186 KB each), so
+`palace nn-exact` reproduces the figures in about a second.
+
+**Headline (pre-declared: PI, purify 0.1, half-precision file, seed 1): 0.0006 game
+points. Target below 0.02: met.** For scale: exact CFR+ 0.0005, the value-table trainer
+with lossless information sets 0.0013, the coarse table 0.083, the casual heuristic
+0.107, uniform random 0.540.
+
+The same command was then repeated with seeds 2 and 3 to see the spread. Nothing was
+tuned and no other run was made.
+
+| Final networks (half-precision files) | PI purify 0.1 | PI raw | greedy Q | Time |
+| --- | --- | --- | --- | --- |
+| seed 1 (headline) | 0.0006 | 0.0041 | 0.0071 | 419 s |
+| seed 2 | 0.0006 | 0.0031 | 0.0214 | 477 s |
+| seed 3 | 0.0032 | 0.0050 | 0.0000 | 580 s |
+
+Total training time 24.6 minutes; peak resident memory 271 MB; 13,800 to 19,100 games/s
+end to end (about 93% of the time in the learner).
+
+The curve, over the 48 checkpoints of the three runs (16 each, 500,000 games apart):
+
+- **PI, purify 0.1:** below the target at every checkpoint, the first included (0.0081,
+  0.0060 and 0.0156 at 500,000 games); below 0.01 at 46 of 48; from 2,000,000 games on
+  never above 0.0062. It is not monotone: seed 2 rises from 0.0023 at 2M games to 0.0062
+  at 4M before falling again, seed 3 from 0.0003 at 5M to 0.0047 at 7.5M. So a
+  single figure is good to about +/- 0.003, and "0.0006" should be read as "well under
+  0.01", not as a tie with CFR+.
+- **PI raw** (no purify): 0.003 to 0.005 at the end, 47 of 48 checkpoints below 0.02.
+  The small probabilities the network leaves on bad moves cost 0.002 to 0.004; purify
+  removes them.
+- **Greedy Q** does not settle, as section 9 predicted from the tabular stand-in:
+  between 0.0000 and 0.0464 with no trend, 11 of 48 checkpoints at or above 0.02. Every
+  value is a multiple of about 0.0036, as expected of a deterministic policy that
+  changes a few single decisions between checkpoints. It reads 0.0000 at 20 of 48
+  checkpoints and is often clearly exploitable at the next one. That is consistent with
+  plain Monte Carlo self-play chasing a best response to itself; the cause was not
+  investigated further because the averaged policy network does not show it. PI stays
+  the object to ship wherever exploitability matters. None of the fallbacks of section 6
+  was needed and none was built.
+
+**What makes the number exact.** `exact::exploitability` calls the policy on full game
+states, so a policy that read hidden cards would get a flattering, wrong figure. Two
+things rule that out. The policy under test is `NnPolicy::strategy`, the function the
+network plays with; apart from listing the legal moves it reads the state only through
+`Obs::from_state` (tests 1-3).
+And `exact::infoset_check`, added for this gate, walks the whole game tree (259,657
+decision nodes, 234,010 information sets, every line of play and not only the policy's
+own) and counts the nodes where the policy answers differently from another node with
+the same observation history for the player to move. The count is 0 for all three
+policies of all three runs; `nn-exact` and the end of every mini-game `nn-train` run
+print it. A test feeds the check a policy that looks at the opponent's hand and requires
+it to be caught (5,435 mismatching nodes).
+
+**What this does and does not show.** It shows that the encoder, the network, the
+hand-written learner and the averaging produce a near-equilibrium policy in a game
+small enough to check exactly, from random initial weights, with no hand-made play and
+no search. It says nothing about the 52-card game: the mini-game has 234,010
+information sets and the network has 92,929 weights and sees every one of them many
+times, which will not be true of the full game. Goal 2 (beating the table) is untested.
 

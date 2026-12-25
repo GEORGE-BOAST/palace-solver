@@ -232,7 +232,9 @@ fn cmd_nn_bench(args: &[String]) {
     fail(nntrain::bench(&cfg, arg(args, "--bench-secs", 5.0)));
 }
 
-/// `palace nn-exact --pi FILE --q FILE`: exact mini-game exploitability of two networks.
+/// `palace nn-exact --pi FILE --q FILE`: exact mini-game exploitability of two networks,
+/// each played as it plays in a game (one answer per information set), plus a walk of
+/// the whole tree that proves the answers use no hidden information.
 fn cmd_nn_exact(args: &[String]) {
     let ru = Rules::tiny();
     let pi = fail(Net::load_for(&arg(args, "--pi", "strategy/nn/tiny-pi.pnn".to_string()), &ru));
@@ -245,6 +247,7 @@ fn cmd_nn_exact(args: &[String]) {
     for (name, (e, b0, b1)) in ["PI, purify 0.1 (headline)", "PI, raw", "greedy Q"].iter().zip(r) {
         println!("{:<26} exploitability {:.4} (BR {:+.4} / {:+.4})", name, e, b0, b1);
     }
+    println!("{}", nntrain::infoset_line(&nntrain::tiny_infoset_check(&q, &pi)));
     println!("networks trained on {} games; checked in {:.1?}. Reference: coarse table 0.083, casual heuristic 0.107, uniform random 0.54.", pi.games, t0.elapsed());
 }
 

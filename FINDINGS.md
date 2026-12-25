@@ -232,6 +232,9 @@ imagines everything else is still out there). Two players, 1,500 games per match
 - The same two self-play trainers used for the real game, given complete information
   sets, converge to that equilibrium: 0.0001 (rollout version) and 0.0013 (fast
   value-table version) from an exact best response.
+- A neural network trained by self-play alone (no table, no hand-made summary of the
+  position; `logs/nn-mini.txt`) reaches 0.0006, and 0.0006 and 0.0032 in two repeats.
+  No network has been trained for the 52-card game yet.
 - In that mini-game the casual heuristic can be exploited for 0.107 game points
   (5.4 points of win chance) and a table trained with the coarse abstraction for 0.083
   (4.1 points). So the abstraction used for the real game is known to leave real money

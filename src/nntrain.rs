@@ -12,7 +12,7 @@
 use crate::abs::{mixk, CoarseAbs};
 use crate::engine::*;
 use crate::eval::play_match;
-use crate::exact::exploitability;
+use crate::exact::{exploitability, infoset_check, InfoCheck};
 use crate::nn::*;
 use crate::obs::*;
 use crate::policy::{heuristic_action, HeuristicP};
@@ -1050,6 +1050,42 @@ pub fn tiny_exploitability(q: &Net, pi: &Net) -> [(f64, f64, f64); 3] {
     res
 }
 
+/// The same three policies as [`tiny_exploitability`], each checked over the whole
+/// mini-game tree for use of hidden information (`exact::infoset_check`). The exact
+/// exploitability figures are only true numbers if every `mismatches` is zero.
+pub fn tiny_infoset_check(q: &Net, pi: &Net) -> [InfoCheck; 3] {
+    let ru = Rules::tiny();
+    let pols = [NnPolicy { net: pi, purify: 0.1, label: String::new() }, NnPolicy { net: pi, purify: 0.0, label: String::new() }, NnPolicy { net: q, purify: 0.0, label: String::new() }];
+    let mut res = [InfoCheck::default(); 3];
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = pols
+            .iter()
+            .map(|pol| {
+                let ru = &ru;
+                sc.spawn(move || infoset_check(ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| pol.strategy(ru, s, m, p)))
+            })
+            .collect();
+        for (i, h) in hs.into_iter().enumerate() {
+            res[i] = h.join().unwrap();
+        }
+    });
+    res
+}
+
+/// One line saying what [`tiny_infoset_check`] found.
+pub fn infoset_line(c: &[InfoCheck; 3]) -> String {
+    let bad: u64 = c.iter().map(|x| x.mismatches).sum();
+    format!(
+        "information-set check: {} decision nodes, {} information sets; nodes where a policy's answer differed from another node the mover cannot tell apart: {} (PI purify 0.1), {} (PI raw), {} (greedy Q){}",
+        c[0].nodes,
+        c[0].infosets,
+        c[0].mismatches,
+        c[1].mismatches,
+        c[2].mismatches,
+        if bad == 0 { ". The policies use no hidden information, so the exploitability figures are exact." } else { ". HIDDEN INFORMATION IS BEING USED: the exploitability figures are NOT valid." }
+    )
+}
+
 fn strength(cfg: &Cfg, ru: &Rules, q: &Net, pi: &Net, table: Option<&Table>) -> String {
     if cfg.tiny {
         let t0 = Instant::now();
@@ -1355,6 +1391,9 @@ pub fn train(cfg: &Cfg) -> Result<TrainOut, String> {
         let qf = Net::load_for(&cfg.q_final(), &ru)?;
         let pf = Net::load_for(&cfg.pi_final(), &ru)?;
         say(format!("final (half-precision files)  {}", strength(cfg, &ru, &qf, &pf, table.as_ref())));
+        if cfg.tiny {
+            say(infoset_line(&tiny_infoset_check(&qf, &pf)));
+        }
     }
     Ok(TrainOut {
         skipped_steps: ql.skipped + pl.skipped,

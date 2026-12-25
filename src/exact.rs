@@ -307,3 +307,71 @@ pub fn exploitability(ru: &Rules, strat: StratFn) -> (f64, f64, f64) {
     let (b1, _) = best_response_value(ru, 1, strat);
     ((b0 + b1) / 2.0, b0, b1)
 }
+
+// ---------------------------------------------------------------- information-set check
+
+/// Result of [`infoset_check`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InfoCheck {
+    /// decision nodes of the game tree visited (every line of play, not only the
+    /// strategy's own)
+    pub nodes: u64,
+    /// distinct observation histories of the player to move among them
+    pub infosets: u64,
+    /// nodes where the strategy answered differently from an earlier node with the
+    /// same observation history: it used something the mover cannot know
+    pub mismatches: u64,
+    /// largest difference in any probability at such a node
+    pub max_diff: f32,
+    /// largest distance of a probability vector's sum from 1
+    pub max_sum_err: f32,
+}
+
+/// Walks the whole game tree and checks that `strat` is a function of the mover's
+/// information set: at every two nodes the mover cannot tell apart (same observation
+/// history, `State::obs`) it must return the same moves with bit-identical
+/// probabilities. [`exploitability`] calls `strat` on full states, so a strategy that
+/// read hidden cards would get a wrong, flattering number there; `mismatches == 0`
+/// here is what makes that number a true exploitability.
+pub fn infoset_check(ru: &Rules, strat: StratFn) -> InfoCheck {
+    assert!(ru.n_players == 2 && ru.track_obs && !ru.random_start);
+    let mut seen: HashMap<u64, (Vec<Action>, Vec<f32>)> = HashMap::new();
+    let mut res = InfoCheck::default();
+    let mut m = Moves::new();
+    let mut p = [0f32; 72];
+    let mut stack: Vec<State> = deals(ru).into_iter().map(|d| d.0).collect();
+    while let Some(s) = stack.pop() {
+        if s.is_over() {
+            continue;
+        }
+        res.nodes += 1;
+        strat(&s, &mut m, &mut p);
+        let n = m.n;
+        let sum: f32 = p[..n].iter().sum();
+        res.max_sum_err = res.max_sum_err.max((sum - 1.0).abs());
+        match seen.get(&s.obs[s.turn as usize]) {
+            Some((acts, probs)) => {
+                let same_moves = acts.as_slice() == &m.a[..n];
+                let diff = if same_moves { probs.iter().zip(&p[..n]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max) } else { 1.0 };
+                let same_bits = same_moves && probs.iter().zip(&p[..n]).all(|(a, b)| a.to_bits() == b.to_bits());
+                if !same_bits {
+                    res.mismatches += 1;
+                    res.max_diff = res.max_diff.max(diff);
+                }
+            }
+            None => {
+                seen.insert(s.obs[s.turn as usize], (m.a[..n].to_vec(), p[..n].to_vec()));
+            }
+        }
+        // follow every legal move, whatever the strategy would do
+        let mut lm = Moves::new();
+        s.legal(ru, &mut lm);
+        for i in 0..lm.n {
+            for (c, _) in outcomes(ru, &s, lm.a[i]) {
+                stack.push(c);
+            }
+        }
+    }
+    res.infosets = seen.len() as u64;
+    res
+}

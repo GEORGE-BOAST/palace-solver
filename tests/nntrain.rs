@@ -464,6 +464,50 @@ fn short_full_game_run() {
 /// complete, both networks must play legal games, and PI (purify 0.1) must be clearly
 /// better than uniform random play (0.54) in the exact check. The bound is loose on
 /// purpose; the real figure comes from a full run and `palace nn-exact`.
+// ------------------------------------------------- information-set check of a policy
+
+/// The exact exploitability calls a policy on full states. This is the check that the
+/// policy answers from the mover's information set only: network policies must pass on
+/// every node of the mini-game tree, and a policy that peeks at the opponent's hand
+/// must be caught.
+#[test]
+fn infoset_check_passes_networks_and_catches_a_peeking_policy() {
+    use palace::exact::infoset_check;
+    let _g = lock();
+    let ru = Rules::tiny();
+    let mut q = Net::new(KIND_Q, &ru, &[16, 16], &[8], 5);
+    let mut pi = Net::new(KIND_PI, &ru, &[16, 16], &[8], 6);
+    randomise(&mut q, 0.5, 7);
+    randomise(&mut pi, 0.5, 8);
+    let c = tiny_infoset_check(&q, &pi);
+    for x in &c {
+        assert_eq!(x.mismatches, 0, "a network policy used hidden information: {:?}", x);
+        assert!(x.nodes > 100_000 && x.infosets > 10_000 && x.infosets < x.nodes, "{:?}", x);
+        assert!(x.max_sum_err < 1e-4, "{:?}", x);
+    }
+    assert!(infoset_line(&c).contains("no hidden information"));
+    // the networks are not constant: over the information sets they pick different moves
+    let honest = infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| {
+        s.legal(&ru, m);
+        for i in 0..m.n {
+            p[i] = 1.0 / m.n as f32;
+        }
+    });
+    assert_eq!(honest.mismatches, 0);
+    assert_eq!((honest.nodes, honest.infosets), (c[0].nodes, c[0].infosets));
+    // a cheat: the move depends on the opponent's hidden hand
+    let peek = infoset_check(&ru, &|s: &State, m: &mut Moves, p: &mut [f32; 72]| {
+        s.legal(&ru, m);
+        let opp = 1 - s.turn as usize;
+        let k = (pack(&s.hand[opp]) % 7) as usize % m.n;
+        for i in 0..m.n {
+            p[i] = if i == k { 1.0 } else { 0.0 };
+        }
+    });
+    assert!(peek.mismatches > 1000 && peek.max_diff == 1.0, "the check missed a policy that reads the opponent's hand: {:?}", peek);
+    println!("information-set check: {} nodes, {} information sets; networks 0 mismatches, peeking policy {} mismatches", c[0].nodes, c[0].infosets, peek.mismatches);
+}
+
 #[test]
 #[ignore]
 fn smoke_60s() {

@@ -63,7 +63,7 @@ Other commands:
 | `palace ladder --players N` | value of each plain-English rule, added one at a time |
 | `palace nn-train --rules tiny\|house [--players N] [--games G] [--hours H]` | train a neural network by self-play (experimental, see below) |
 | `palace nn-bench --rules tiny\|house` | speed of self-play, of the learner and of the whole training loop |
-| `palace nn-exact --pi FILE --q FILE` | exact mini-game check of a trained network |
+| `palace nn-exact [--pi FILE --q FILE]` | exact mini-game exploitability of a trained network, and a check that it uses no hidden information |
 | `palace eval --players N --net FILE [--search S] [--opp-search S]` | a network against the baselines, the table and the look-ahead |
 
 Trained tables for 2, 3 and 4 players are included in `strategy/`, and the raw output of
@@ -123,9 +123,16 @@ dependencies either.
 ```
 
 A run writes `strategy/nn/NAME-q.pnn` and `NAME-pi.pnn` (the finished networks, about
-0.5 MB each) plus checkpoints that stay out of git. No trained network is included yet
-and no strength is claimed for this path: so far only the code, its tests and the speed
-measurements in `logs/nn-bench.txt` exist.
+0.5 MB each, 0.2 MB for the mini-game) plus checkpoints that stay out of git.
+
+**Mini-game result.** Trained from random weights on the 8-card mini-game (8 million
+games, 7 minutes on a laptop), the network's averaged policy can be exploited for 0.0006
+game points by a perfect opponent, against a target of 0.02; two repeats with other
+seeds gave 0.0006 and 0.0032. For scale: exact CFR+ 0.0005, the coarse table 0.083, the
+casual heuristic 0.107. The curve is in `logs/nn-mini.txt`, the two networks are in
+`strategy/nn/tiny-*.pnn`, and `palace nn-exact` re-checks them in a second. This proves
+the method on a game small enough to check exactly; it is not a claim about the 52-card
+game, where no network has been trained yet.
 
 ## What is proven and what is not
 
