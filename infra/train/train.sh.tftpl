@@ -1,0 +1,39 @@
+#!/bin/bash
+# Runs once as root on first boot. Builds the solver, trains, uploads, powers off.
+set -u
+exec > /var/log/palace-train.log 2>&1
+
+MAX_MIN=$(( ${max_hours} * 60 ))
+# Hard stop: power off (= terminate) after max_hours whatever happens below.
+shutdown -h +$MAX_MIN
+
+S3="s3://${bucket}/${run_name}"
+finish() {
+  aws s3 cp /var/log/palace-train.log "$S3/machine.log" || true
+  shutdown -h now
+}
+trap finish EXIT
+
+dnf -y install git gcc
+export HOME=/root
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+. /root/.cargo/env
+
+git clone "${repo_url}" /opt/palace && cd /opt/palace && git checkout "${git_ref}" || exit 1
+git rev-parse HEAD
+cargo build --release || exit 1
+
+mkdir -p out
+# Pick up an interrupted run's checkpoint if there is one.
+aws s3 sync "$S3/out" out || true
+
+# Upload progress every 15 minutes so an interruption loses little.
+( while true; do sleep 900; aws s3 sync out "$S3/out" --only-show-errors; aws s3 cp train.log "$S3/train.log" --only-show-errors; done ) &
+
+# Leave 20 minutes of the limit for building and the final upload.
+SECS=$(( MAX_MIN * 60 - 1200 ))
+./target/release/palace nn-train ${train_args} --secs $SECS --threads "$(nproc)" --out out/net > train.log 2>&1
+echo "nn-train exit code $?"
+
+aws s3 sync out "$S3/out" --only-show-errors
+aws s3 cp train.log "$S3/train.log"

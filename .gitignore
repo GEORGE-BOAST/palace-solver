@@ -15,3 +15,6 @@ infra/.terraform/
 infra/backend.hcl
 infra/*.tfvars
 infra/*.tfstate*
+infra/train/.terraform/
+infra/train/*.tfvars
+infra/train/*.tfstate*
