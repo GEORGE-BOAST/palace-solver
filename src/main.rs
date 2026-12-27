@@ -264,7 +264,7 @@ fn cmd_nn_feat(args: &[String]) {
     }
 }
 
-/// `palace nn-study --net FILE [--games 20000] [--rate 0.05] [--samples 40] [--secs 3000]
+/// `palace nn-study --net FILE [--what all|endgame] [--games 20000] [--rate 0.05] [--samples 40] [--secs 3000]
 /// [--threads 3]`: where the value network and the strategy table choose different moves,
 /// and which is right by rollouts (src/nnstudy.rs).
 fn cmd_nn_study(args: &[String]) {
@@ -285,7 +285,11 @@ fn cmd_nn_study(args: &[String]) {
         threads: arg::<usize>(args, "--threads", 3).clamp(1, 64),
         seed: arg(args, "--seed", 11),
     };
-    palace::nnstudy::study(&ru, &np, &bp, &cfg);
+    if arg(args, "--what", "all".to_string()) == "endgame" {
+        palace::nnstudy::endgame(&ru, &np, &bp, &cfg);
+    } else {
+        palace::nnstudy::study(&ru, &np, &bp, &cfg);
+    }
 }
 
 fn cmd_play(args: &[String]) {

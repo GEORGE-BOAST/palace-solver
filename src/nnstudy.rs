@@ -336,3 +336,211 @@ pub fn study(ru: &Rules, net: &NnPolicy, table: &TablePolicy<CoarseAbs>, cfg: &S
         );
     }
 }
+
+fn rank_group(r: usize) -> &'static str {
+    match r {
+        0..=4 => "4-6",
+        5 => "7",
+        6..=7 => "8-9",
+        9..=10 => "J-Q",
+        11 => "K",
+        _ => "A",
+    }
+}
+
+/// What the position looks like right after `a`, using the true hidden cards.
+fn aftermath(ru: &Rules, s: &State, a: Action, rng: &mut Rng) -> &'static str {
+    let me = s.turn as usize;
+    let mut d = s.clone();
+    d.apply(ru, a, rng);
+    if d.is_over() {
+        return "wins at once";
+    }
+    if d.turn as usize == me {
+        return "burns the pile and plays again";
+    }
+    let mut m = Moves::new();
+    d.legal(ru, &mut m);
+    let opp = d.turn as usize;
+    if d.zone(opp) == Zone::Down {
+        return "opponent flips a face-down card";
+    }
+    let mut ordinary = false;
+    let mut special = false;
+    for &x in m.as_slice() {
+        if let Action::Play { rank, .. } = x {
+            if ru.is_special(rank as usize) {
+                special = true;
+            } else {
+                ordinary = true;
+            }
+        }
+    }
+    if ordinary {
+        "opponent can answer with an ordinary card"
+    } else if special {
+        "opponent can answer only with a 2, 3 or 10"
+    } else {
+        "opponent must pick up"
+    }
+}
+
+/// Endgame close-up: deck empty, playing from the hand, and a choice between the lowest
+/// playable ordinary card and a higher ordinary one. Counts how often the network goes
+/// higher, and judges every case where the table plays its lowest card (all copies)
+/// and the network a higher ordinary card.
+pub fn endgame(ru: &Rules, net: &NnPolicy, table: &TablePolicy<CoarseAbs>, cfg: &StudyCfg) {
+    let t0 = Instant::now();
+    let next = AtomicUsize::new(0);
+    // feature line -> [opportunities, network plays higher]
+    type Opp = BTreeMap<String, [u64; 2]>;
+    let total: Mutex<(Opp, BTreeMap<String, Judged>, u64)> = Mutex::new((BTreeMap::new(), BTreeMap::new(), 0));
+    std::thread::scope(|sc| {
+        for th in 0..cfg.threads {
+            let (next, total) = (&next, &total);
+            sc.spawn(move || {
+                let mut rng = Rng::new(cfg.seed.wrapping_mul(1000) + 500 + th as u64);
+                let mut opps: Opp = BTreeMap::new();
+                let mut jud: BTreeMap<String, Judged> = BTreeMap::new();
+                let mut games = 0u64;
+                let (mut mn, mut mt) = (Moves::new(), Moves::new());
+                let (mut pn, mut pt) = ([0f32; 72], [0f32; 72]);
+                loop {
+                    let g = next.fetch_add(1, Ordering::Relaxed);
+                    if g >= cfg.games || t0.elapsed().as_secs() >= cfg.secs {
+                        break;
+                    }
+                    let net_seat = g % 2;
+                    let mut s = State::new(ru, &mut rng);
+                    while !s.is_over() {
+                        let p = s.turn as usize;
+                        let low = if s.stage == PLAY && s.deck_n == 0 && s.zone(p) == Zone::Hand { lowest_ordinary(ru, &s) } else { None };
+                        let h = s.hand[p];
+                        let has_higher = low.map_or(false, |l| ((l + 1)..NR).any(|r| h[r] > 0 && !ru.is_special(r) && s.can_play(ru, r)));
+                        if let (Some(l), true) = (low, has_higher) {
+                            net.strategy(ru, &s, &mut mn, &mut pn);
+                            let a_net = mn.a[(0..mn.n).max_by(|&i, &j| pn[i].partial_cmp(&pn[j]).unwrap()).unwrap()];
+                            table.strategy(ru, &s, &mut mt, &mut pt);
+                            let mut bi = 0;
+                            for i in 1..mt.n {
+                                if pt[i] > pt[bi] {
+                                    bi = i;
+                                }
+                            }
+                            let a_tab = mt.a[bi];
+                            let net_rank = match a_net {
+                                Action::Play { rank, .. } if !ru.is_special(rank as usize) && rank as usize > l => Some(rank as usize),
+                                _ => None,
+                            };
+                            let o = 1 - p;
+                            let opp_state = match s.zone(o) {
+                                Zone::Hand => match s.hand_n[o] {
+                                    1..=2 => "opponent holds 1-2 cards",
+                                    3..=5 => "opponent holds 3-5 cards",
+                                    6..=9 => "opponent holds 6-9 cards",
+                                    _ => "opponent holds 10+ cards",
+                                },
+                                Zone::Up => "opponent is on the face-up row",
+                                _ => "opponent is on face-down cards",
+                            };
+                            let mine = match s.hand_n[p] {
+                                0..=2 => "I hold 2 cards",
+                                3..=4 => "I hold 3-4 cards",
+                                5..=8 => "I hold 5-8 cards",
+                                _ => "I hold 9+ cards",
+                            };
+                            let pile = if s.pile_n == 0 { "pile empty" } else { pile_bucket(s.pile_n) };
+                            let known: u8 = s.known[o].iter().sum();
+                            let knowledge = if s.zone(o) != Zone::Hand {
+                                "opponent has no hand"
+                            } else if known >= s.hand_n[o] {
+                                "I know the opponent's whole hand"
+                            } else if known > 0 {
+                                "I know part of the opponent's hand"
+                            } else {
+                                "I know none of the opponent's hand"
+                            };
+                            let feats = [
+                                "0 all".to_string(),
+                                format!("1 my lowest playable card is {}", rank_group(l)),
+                                format!("2 {}", opp_state),
+                                format!("3 {}", mine),
+                                format!("4 {}", pile),
+                                format!("5 {}", knowledge),
+                            ];
+                            for f in &feats {
+                                let e = opps.entry(f.clone()).or_default();
+                                e[0] += 1;
+                                e[1] += net_rank.is_some() as u64;
+                            }
+                            let tab_low_all = matches!(a_tab, Action::Play { rank, n, .. } if rank as usize == l && n >= h[l]);
+                            if let (Some(r), true) = (net_rank, tab_low_all) {
+                                if rng.f32() < cfg.rate {
+                                    let n_played = match a_net {
+                                        Action::Play { n, up, .. } => n + up,
+                                        _ => 0,
+                                    };
+                                    let top_ord = (0..NR).rev().find(|&q| h[q] > 0 && !ru.is_special(q)).unwrap();
+                                    let (an, at) = (aftermath(ru, &s, a_net, &mut rng), aftermath(ru, &s, a_tab, &mut rng));
+                                    let acts = [a_net, a_tab];
+                                    let en = evaluate_actions(ru, &s, net, &acts, cfg.samples, &mut rng);
+                                    let et = evaluate_actions(ru, &s, table, &acts, cfg.samples, &mut rng);
+                                    let (dn, dt) = ((en.mean(0) - en.mean(1)) as f64, (et.mean(0) - et.mean(1)) as f64);
+                                    let mut keys: Vec<String> = feats.to_vec();
+                                    keys.push(format!("6 network plays {}", rank_group(r)));
+                                    keys.push(format!("7 network plays {} in place of {}", rank_group(r), rank_group(l)));
+                                    keys.push(format!("8 network's card is {}", if r == top_ord { "my highest ordinary card" } else { "between my lowest and highest" }));
+                                    keys.push(format!("9 network plays {} of its {} cop{} of that rank", n_played.min(h[r]), h[r], if h[r] == 1 { "y" } else { "ies" }));
+                                    keys.push(format!("A after the network's move: {}", an));
+                                    keys.push(format!("B after the table's move: {}", at));
+                                    keys.push(format!("C table's move: {} | network's move: {}", at, an));
+                                    for k in keys {
+                                        jud.entry(k).or_default().add(dn, dt);
+                                    }
+                                }
+                            }
+                        }
+                        let a = if p == net_seat { net.choose(ru, &s, &mut rng) } else { table.choose(ru, &s, &mut rng) };
+                        s.apply(ru, a, &mut rng);
+                    }
+                    games += 1;
+                }
+                let mut t = total.lock().unwrap();
+                for (k, v) in opps {
+                    let e = t.0.entry(k).or_default();
+                    e[0] += v[0];
+                    e[1] += v[1];
+                }
+                for (k, v) in jud {
+                    t.1.entry(k).or_default().merge(&v);
+                }
+                t.2 += games;
+            });
+        }
+    });
+    let (opps, jud, games) = total.into_inner().unwrap();
+    println!("== Endgame close-up, {} players: {} games of network against table in {:.0?} ==", ru.n_players, games, t0.elapsed());
+    println!("Positions: deck empty, playing from the hand, with a choice between the lowest playable ordinary card and a higher ordinary one.");
+    println!("\n-- How often the network plays the higher card --");
+    println!("  {:<48} {:>9}  {:>14}", "situation", "positions", "network higher");
+    for (k, v) in &opps {
+        println!("  {:<48} {:>9}  {:>13.1}%", &k[2..], v[0], 100.0 * v[1] as f64 / v[0].max(1) as f64);
+    }
+    println!("\n-- Table plays its lowest card (all copies), network a higher ordinary card: judged by {} rollouts per move --", cfg.samples);
+    println!("Gain = the network's move minus the table's, in points of win chance (+- standard error). \"After the move\" lines use the true hidden cards.");
+    println!("  {:<108} {:>7}  {:>15}  {:>15}", "situation", "judged", "network judges", "table judges");
+    for (k, v) in &jud {
+        if v.n < 30.0 {
+            continue;
+        }
+        println!(
+            "  {:<108} {:>7}  {:>+6.2} +- {:<5.2}  {:>+6.2} +- {:<5.2}",
+            &k[2..],
+            v.n,
+            pp(ru, v.by_net / v.n),
+            pp(ru, v.se(v.by_net, v.by_net_sq)),
+            pp(ru, v.by_table / v.n),
+            pp(ru, v.se(v.by_table, v.by_table_sq))
+        );
+    }
+}
