@@ -31,3 +31,13 @@ Cost control:
 - Files in the bucket are deleted after 30 days.
 
 `git_ref` must be pushed to the repository the machine clones.
+
+## Running a study in place of training
+
+`-var command=...` runs one `palace` command on every processor in place of training
+and writes its output to `train.log` in the run's folder:
+
+```
+terraform apply -var launch=true -var run_name=study-1 -var max_hours=1 \
+  -var 'command=nn-study --games 20000 --rate 0.05 --samples 100 --secs 2400'
+```

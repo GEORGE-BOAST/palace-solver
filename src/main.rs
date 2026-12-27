@@ -32,8 +32,9 @@ fn main() {
         Some("nn-train") => cmd_nn_train(&args),
         Some("nn-bench") => cmd_nn_bench(&args),
         Some("nn-exact") => cmd_nn_exact(&args),
+        Some("nn-study") => cmd_nn_study(&args),
         Some("nn-feat") => cmd_nn_feat(&args),
-        _ => eprintln!("usage: palace exact | train | eval | study | play | nn-train | nn-bench | nn-exact | nn-feat   (see README)"),
+        _ => eprintln!("usage: palace exact | train | eval | study | play | nn-train | nn-bench | nn-exact | nn-feat | nn-study   (see README)"),
     }
 }
 
@@ -261,6 +262,30 @@ fn cmd_nn_feat(args: &[String]) {
     if !ok {
         std::process::exit(1);
     }
+}
+
+/// `palace nn-study --net FILE [--games 20000] [--rate 0.05] [--samples 40] [--secs 3000]
+/// [--threads 3]`: where the value network and the strategy table choose different moves,
+/// and which is right by rollouts (src/nnstudy.rs).
+fn cmd_nn_study(args: &[String]) {
+    let n: usize = arg(args, "--players", 2);
+    let ru = Rules::house(n);
+    let net = fail(Net::load_for(&arg(args, "--net", "strategy/nn/2p-aws-q.pnn".to_string()), &ru));
+    if net.kind != KIND_Q {
+        fail::<()>(Err("--net needs a Q (value) network".into()));
+    }
+    let table = Table::load(&arg(args, "--blueprint", blueprint_path(n))).expect("blueprint file");
+    let bp = TablePolicy { table: &table, abs: CoarseAbs, purify: 0.1, label: "table".into() };
+    let np = NnPolicy { net: &net, purify: 0.0, label: "network".into() };
+    let cfg = palace::nnstudy::StudyCfg {
+        games: arg(args, "--games", 20_000),
+        rate: arg(args, "--rate", 0.05),
+        samples: arg(args, "--samples", 40),
+        secs: arg(args, "--secs", 3000),
+        threads: arg::<usize>(args, "--threads", 3).clamp(1, 64),
+        seed: arg(args, "--seed", 11),
+    };
+    palace::nnstudy::study(&ru, &np, &bp, &cfg);
 }
 
 fn cmd_play(args: &[String]) {

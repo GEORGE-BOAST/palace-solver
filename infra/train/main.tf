@@ -87,6 +87,12 @@ variable "train_args" {
   default     = "--rules house --players 2 --seed 1 --warm-games 100000 --vs-heuristic 0.5 --lr 2e-4 --lr-end 2e-5 --eval-every 250000 --log-secs 600"
 }
 
+variable "command" {
+  description = "If set, run `palace <command>` once in place of training (for example an nn-study); its output goes to train.log in the run's folder."
+  type        = string
+  default     = ""
+}
+
 provider "aws" {
   region = var.region
 }
@@ -224,6 +230,7 @@ resource "aws_instance" "train" {
     repo_url   = var.repo_url
     git_ref    = var.git_ref
     train_args = var.train_args
+    command    = var.command
     max_hours  = var.max_hours
     train_secs = var.train_secs
   })
