@@ -40,6 +40,12 @@ variable "instance_type" {
   default     = "c7g.2xlarge"
 }
 
+variable "availability_zone" {
+  description = "Zone to launch in. Spot prices differ by zone; pick a cheap one."
+  type        = string
+  default     = "eu-north-1c"
+}
+
 variable "max_spot_price" {
   description = "Highest hourly price in USD to pay. max_spot_price x max_hours is the most one launch can cost in compute."
   type        = string
@@ -89,11 +95,10 @@ data "aws_vpc" "default" {
   default = true
 }
 
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
+data "aws_subnet" "default" {
+  vpc_id            = data.aws_vpc.default.id
+  availability_zone = var.availability_zone
+  default_for_az    = true
 }
 
 resource "aws_s3_bucket" "runs" {
@@ -178,16 +183,17 @@ resource "aws_security_group" "train" {
 }
 
 resource "aws_instance" "train" {
-  count                                = var.launch ? 1 : 0
-  ami                                  = data.aws_ssm_parameter.ami.value
-  instance_type                        = var.instance_type
-  subnet_id                            = data.aws_subnets.default.ids[0]
-  vpc_security_group_ids               = [aws_security_group.train.id]
-  iam_instance_profile                 = aws_iam_instance_profile.train.name
-  associate_public_ip_address          = true
-  instance_initiated_shutdown_behavior = "terminate"
-  user_data_replace_on_change          = true
+  count                       = var.launch ? 1 : 0
+  ami                         = data.aws_ssm_parameter.ami.value
+  instance_type               = var.instance_type
+  subnet_id                   = data.aws_subnet.default.id
+  vpc_security_group_ids      = [aws_security_group.train.id]
+  iam_instance_profile        = aws_iam_instance_profile.train.name
+  associate_public_ip_address = true
+  user_data_replace_on_change = true
 
+  # A one-time spot instance terminates when it powers off; AWS does not allow the
+  # shutdown behaviour to be set on spot instances.
   instance_market_options {
     market_type = "spot"
     spot_options {
