@@ -260,10 +260,88 @@ What this does and does not show:
   and stopped before it produced a result. Look-ahead on the table is still the
   strongest player measured, and with the first network look-ahead did badly (see
   below), so "the network is the better solver" is not established.
-- What the network does differently from the table (which moves it changes) has not
-  been studied, so it has added no strategy advice yet.
+- What the network does differently from the table is studied in the next section.
 - The web trainer still uses the table.
 - Nothing here is proof of optimal play in the full game.
+
+## What the network does differently from the table (2026-12-27)
+
+`palace nn-study` plays the value network against the table and asks both for their
+move at every decision. Where they differ, a 5% sample is judged by 100 rollouts per
+move, twice: once with the network playing out the rest of the game and once with the
+table. A difference counts here only when both judges agree on its sign and it is well
+clear of its standard error. Raw output: `logs/nn-study-2p.txt` (20,000 games, 62,765
+judged disagreements, run on AWS for about $0.05; the network won 61.1% of these games).
+
+Gains are in points of win chance, network's move minus table's move, shown as
+"network as judge / table as judge".
+
+**They disagree at 54% of decisions, and most of it does not matter.** With 13 or more
+cards in the deck they pick the same move only 35% of the time, yet the commonest
+disagreements there are worth nothing measurable:
+
+| Disagreement (deck 13+) | Share of all disagreements | Gain |
+| --- | --- | --- |
+| table plays its lowest card, network a higher one | 15.8% | -0.01 / +0.07 |
+| table picks up the pile, network plays its lowest card | 5.5% | -0.01 / -0.21 |
+| table plays a 2, network its lowest card | 3.7% | -0.10 / -0.26 |
+| table plays a 3, network its lowest card | 3.7% | -0.22 / +0.01 |
+| table plays its lowest card, network picks up | 2.9% | -0.01 / -0.12 |
+
+So the early game is forgiving. In particular the table picks up by choice far more
+often early (39.7% against the network's 9.8% when its lowest playable card is J-K and
+the pile is 4-8 cards), and the rollouts cannot separate the two habits.
+
+**Where the network is better: the endgame, once the deck is empty.**
+
+| Disagreement (deck empty) | Share | Judged | Gain |
+| --- | --- | --- | --- |
+| table plays its lowest card, network a higher one | 4.6% | 2,907 | +6.4 / +4.1 |
+| table plays its lowest card, network an ace | 0.8% | 539 | +4.0 / +4.4 |
+| both play a 3, but a different number of copies | 1.2% | 786 | +3.4 / +3.9 |
+| table plays a 3, network a 2 | 0.5% | 309 | +2.4 / +2.2 |
+
+The table almost never considers a card above its lowest (about 1% of its moves; the
+network does it 12% of the time with the deck empty and 26% early). With cards still to
+draw that costs nothing. With the deck empty it is the largest single difference found.
+What the study does not show is *which* higher card and against what; that needs a
+closer look at those positions.
+
+**Where the table is better: the network wastes 10s, and plays the face-up row worse.**
+
+| Disagreement | Share | Judged | Gain |
+| --- | --- | --- | --- |
+| deck 1-12: table plays its lowest card, network a 10 | 0.4% | 278 | -2.3 / -6.1 |
+| deck 1-12: table plays a 2, network a 10 | 0.1% | 76 | -3.0 / -5.7 |
+| deck empty: both play 10s, a different number | 0.2% | 140 | -6.2 / -6.3 |
+| playing the face-up row | 0.8% | 511 | -1.8 / -2.1 |
+| deck 1-12: table keeps a copy of a pair back, network plays both | 3.0% | 1,888 | -0.6 / -0.7 |
+
+This supports the existing advice to hold the 10, from a player that was not trained
+on that advice and loses when it ignores it.
+
+**Face-up cards.** Both always put a 10 face-up and nearly always an ace. The network
+puts 7s, queens and kings face-up more often than the table (7: 38.6% against 26.7%;
+Q: 84.0% against 74.1%; K: 95.7% against 86.7%) and 8s, 9s and jacks less. The judges
+split on whether that is better (+1.8 by the network, +0.3 +- 0.3 by the table), so it
+is not established.
+
+**Not settled.** With the deck empty the network picks up by choice more often (for
+example 14.7% against 1.5% when its lowest playable card is an ace and the pile is
+4-8). The judges disagree on the sign.
+
+Limits of this study:
+
+- Each judge finishes the game in its own style, which favours its own move. Requiring
+  both to agree guards against that, at the cost of leaving some real differences
+  unreported.
+- The categories are coarse. "A higher card" covers many different plays.
+- Positions come from network-against-table games only, two players only.
+- Rollout gains do not add up across a game: averaged over all disagreements the
+  network's move is +0.5 / +0.3 points better, at about 31 disagreements per player
+  per game, which is far more than its 11-point edge.
+
+## About the first network
 
 The section below describes the first, short run and is kept as the record of it.
 
