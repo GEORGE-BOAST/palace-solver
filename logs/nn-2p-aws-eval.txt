@@ -1,0 +1,15 @@
+AWS run 2p-a (seed 3, 32,206,848 games, 8-vCPU spot machine, two legs after one spot interruption). Measured on the laptop.
+
+$ palace eval --players 2 --net strategy/nn/2p-aws-q.pnn --games 40000 --threads 3
+2 players, hero = network (Q network, best-scoring move) [strategy/nn/2p-aws-q.pnn, 235009 weights, trained on 32206848 games]. Chance level is 50.0%.
+  vs random                              97.7%  (95% CI 97.5-97.8%, 40000 games, 2.1% unfinished, avg 151 turns)
+  vs lowest-card                         87.4%  (95% CI 87.0-87.7%, 40000 games, 0.6% unfinished, avg 89 turns)
+  vs casual-heuristic                    69.2%  (95% CI 68.8-69.7%, 40000 games, 0.2% unfinished, avg 88 turns)
+  vs solver table                        61.2%  (95% CI 60.7-61.7%, 40000 games, 0.5% unfinished, avg 129 turns)
+
+$ palace eval --players 2 --net strategy/nn/2p-aws-pi.pnn --games 40000 --threads 3
+2 players, hero = network (PI network, purify 0.1) [strategy/nn/2p-aws-pi.pnn, 235009 weights, trained on 32206848 games]. Chance level is 50.0%.
+  vs random                              97.3%  (95% CI 97.1-97.4%, 40000 games, 2.4% unfinished, avg 135 turns)
+  vs lowest-card                         85.9%  (95% CI 85.5-86.2%, 40000 games, 0.2% unfinished, avg 83 turns)
+  vs casual-heuristic                    66.5%  (95% CI 66.0-66.9%, 40000 games, 0.1% unfinished, avg 84 turns)
+  vs solver table                        57.3%  (95% CI 56.9-57.8%, 40000 games, 0.1% unfinished, avg 118 turns)

@@ -1,0 +1,269 @@
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 3
+budget: unlimited games, 34800 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 100000 games
+NOT plain self-play: after the warm start one seat is played by the casual heuristic in 50% of the games and by the strategy table in 0%; only the network's own decisions are recorded
+    250112 games     369 s      678 games/s  Q loss 0.7613  PI loss 1.2422  eps 0.050/0.149  lr 1.98e-4  124.2 actions/game  3.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    250112 games  4000 games each: greedy Q vs casual heuristic 50.6% (49.1-52.2), vs table 39.1% (37.5-40.6); PI purify 0.1 vs casual heuristic 51.2% (49.7-52.8), vs table 37.9% (36.4-39.4)
+    500224 games     764 s      637 games/s  Q loss 0.7846  PI loss 1.1661  eps 0.049/0.148  lr 1.96e-4  123.6 actions/game  1.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    500224 games  4000 games each: greedy Q vs casual heuristic 52.3% (50.8-53.9), vs table 38.7% (37.2-40.2); PI purify 0.1 vs casual heuristic 54.9% (53.4-56.5), vs table 41.3% (39.8-42.9)
+    750080 games    1161 s      633 games/s  Q loss 0.7720  PI loss 1.1621  eps 0.049/0.147  lr 1.94e-4  125.5 actions/game  2.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+    750080 games  4000 games each: greedy Q vs casual heuristic 50.7% (49.2-52.2), vs table 39.4% (37.8-40.9); PI purify 0.1 vs casual heuristic 53.4% (51.8-54.9), vs table 41.1% (39.6-42.7)
+   1000192 games    1497 s      750 games/s  Q loss 0.8053  PI loss 1.1394  eps 0.048/0.146  lr 1.92e-4  111.2 actions/game  0.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1000192 games  4000 games each: greedy Q vs casual heuristic 53.2% (51.6-54.7), vs table 42.8% (41.3-44.3); PI purify 0.1 vs casual heuristic 55.5% (54.0-57.1), vs table 43.7% (42.2-45.3)
+   1250048 games    1836 s      741 games/s  Q loss 0.8113  PI loss 1.1068  eps 0.048/0.145  lr 1.91e-4  115.4 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1250048 games  4000 games each: greedy Q vs casual heuristic 53.4% (51.9-54.9), vs table 42.1% (40.6-43.6); PI purify 0.1 vs casual heuristic 55.4% (53.9-57.0), vs table 43.1% (41.6-44.7)
+   1500160 games    2142 s      821 games/s  Q loss 0.8066  PI loss 1.0755  eps 0.048/0.144  lr 1.89e-4  107.0 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1500160 games  4000 games each: greedy Q vs casual heuristic 56.9% (55.3-58.4), vs table 45.1% (43.5-46.6); PI purify 0.1 vs casual heuristic 56.9% (55.3-58.4), vs table 44.5% (43.0-46.1)
+   1750016 games    2443 s      838 games/s  Q loss 0.8075  PI loss 1.0430  eps 0.047/0.143  lr 1.87e-4  107.7 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1750016 games  4000 games each: greedy Q vs casual heuristic 56.6% (55.1-58.1), vs table 44.3% (42.8-45.8); PI purify 0.1 vs casual heuristic 57.8% (56.2-59.3), vs table 44.3% (42.8-45.9)
+resumed out/net at 1713664 games (2401 s used). The sample buffers start empty and refill, so the average behind PI restarts from the PI weights.
+nn-train: house rules, 2 players, trunk [256, 256], head 128, 235009 weights per network, 6 threads, seed 3
+budget: unlimited games, 33000 s; batch 1024, round 256 games, Q ring 1000000, PI reservoir 2000000 (recency 2), reuse 1, pi-ratio 0.25, prior heuristic for 100000 games
+NOT plain self-play: after the warm start one seat is played by the casual heuristic in 50% of the games and by the strategy table in 0%; only the network's own decisions are recorded
+   1750016 games    2443 s      866 games/s  Q loss 0.7983  PI loss 0.9081  eps 0.047/0.143  lr 1.87e-4  104.6 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   1750016 games  4000 games each: greedy Q vs casual heuristic 54.9% (53.4-56.4), vs table 43.1% (41.6-44.6); PI purify 0.1 vs casual heuristic 57.0% (55.5-58.6), vs table 44.9% (43.4-46.4)
+   2000128 games    2743 s      838 games/s  Q loss 0.8005  PI loss 0.8430  eps 0.047/0.142  lr 1.85e-4  107.6 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2000128 games  4000 games each: greedy Q vs casual heuristic 60.0% (58.4-61.5), vs table 44.3% (42.8-45.8); PI purify 0.1 vs casual heuristic 57.0% (55.5-58.6), vs table 45.3% (43.8-46.9)
+   2250240 games    3039 s      851 games/s  Q loss 0.8076  PI loss 0.8421  eps 0.046/0.141  lr 1.83e-4  106.4 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2250240 games  4000 games each: greedy Q vs casual heuristic 58.5% (57.0-60.0), vs table 45.6% (44.1-47.1); PI purify 0.1 vs casual heuristic 59.6% (58.1-61.1), vs table 46.4% (44.8-47.9)
+   2500096 games    3332 s      857 games/s  Q loss 0.7966  PI loss 0.8619  eps 0.046/0.140  lr 1.82e-4  107.8 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2500096 games  4000 games each: greedy Q vs casual heuristic 58.8% (57.3-60.3), vs table 45.1% (43.5-46.6); PI purify 0.1 vs casual heuristic 58.6% (57.1-60.1), vs table 46.5% (45.0-48.1)
+   2750208 games    3624 s      863 games/s  Q loss 0.7943  PI loss 0.8792  eps 0.046/0.139  lr 1.80e-4  108.4 actions/game  0.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   2750208 games  4000 games each: greedy Q vs casual heuristic 54.0% (52.5-55.6), vs table 43.0% (41.5-44.6); PI purify 0.1 vs casual heuristic 59.2% (57.7-60.8), vs table 47.7% (46.2-49.3)
+   3000064 games    3923 s      841 games/s  Q loss 0.7892  PI loss 0.9009  eps 0.045/0.138  lr 1.79e-4  110.4 actions/game  0.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   3000064 games  4000 games each: greedy Q vs casual heuristic 56.9% (55.3-58.4), vs table 44.6% (43.1-46.2); PI purify 0.1 vs casual heuristic 60.7% (59.2-62.2), vs table 47.5% (46.0-49.1)
+   3250176 games    4194 s      932 games/s  Q loss 0.8014  PI loss 0.9036  eps 0.045/0.137  lr 1.77e-4  103.0 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   3250176 games  4000 games each: greedy Q vs casual heuristic 59.4% (57.8-60.9), vs table 46.6% (45.1-48.2); PI purify 0.1 vs casual heuristic 58.3% (56.8-59.8), vs table 46.4% (44.9-48.0)
+   3500032 games    4446 s      996 games/s  Q loss 0.8188  PI loss 0.8938  eps 0.045/0.137  lr 1.76e-4  98.4 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   3500032 games  4000 games each: greedy Q vs casual heuristic 59.1% (57.6-60.6), vs table 46.2% (44.7-47.7); PI purify 0.1 vs casual heuristic 60.0% (58.4-61.5), vs table 47.0% (45.5-48.5)
+   3750144 games    4694 s     1019 games/s  Q loss 0.8188  PI loss 0.8808  eps 0.044/0.136  lr 1.74e-4  97.9 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   3750144 games  4000 games each: greedy Q vs casual heuristic 58.9% (57.3-60.4), vs table 46.2% (44.7-47.7); PI purify 0.1 vs casual heuristic 61.5% (59.9-62.9), vs table 47.1% (45.5-48.6)
+   4000000 games    4937 s     1034 games/s  Q loss 0.8058  PI loss 0.8700  eps 0.044/0.135  lr 1.73e-4  96.3 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   4000000 games  4000 games each: greedy Q vs casual heuristic 57.2% (55.7-58.7), vs table 44.2% (42.7-45.8); PI purify 0.1 vs casual heuristic 58.9% (57.4-60.4), vs table 48.9% (47.3-50.4)
+   4250112 games    5187 s     1008 games/s  Q loss 0.8095  PI loss 0.8637  eps 0.044/0.134  lr 1.72e-4  99.9 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   4250112 games  4000 games each: greedy Q vs casual heuristic 60.9% (59.4-62.4), vs table 48.6% (47.1-50.2); PI purify 0.1 vs casual heuristic 60.5% (59.0-62.0), vs table 47.9% (46.4-49.5)
+   4500224 games    5419 s     1089 games/s  Q loss 0.8166  PI loss 0.8516  eps 0.043/0.134  lr 1.70e-4  94.3 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   4500224 games  4000 games each: greedy Q vs casual heuristic 60.8% (59.3-62.3), vs table 48.0% (46.5-49.6); PI purify 0.1 vs casual heuristic 61.0% (59.5-62.5), vs table 48.9% (47.4-50.4)
+   4750080 games    5664 s     1028 games/s  Q loss 0.8083  PI loss 0.8434  eps 0.043/0.133  lr 1.69e-4  99.7 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   4750080 games  4000 games each: greedy Q vs casual heuristic 61.4% (59.8-62.8), vs table 48.0% (46.5-49.6); PI purify 0.1 vs casual heuristic 59.4% (57.8-60.9), vs table 48.5% (47.0-50.0)
+   5000192 games    5905 s     1044 games/s  Q loss 0.8118  PI loss 0.8353  eps 0.043/0.132  lr 1.68e-4  96.8 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   5000192 games  4000 games each: greedy Q vs casual heuristic 58.5% (56.9-60.0), vs table 48.4% (46.8-49.9); PI purify 0.1 vs casual heuristic 61.6% (60.1-63.1), vs table 48.0% (46.5-49.6)
+   5250048 games    6138 s     1080 games/s  Q loss 0.8112  PI loss 0.8287  eps 0.043/0.131  lr 1.67e-4  94.7 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   5250048 games  4000 games each: greedy Q vs casual heuristic 58.5% (56.9-60.0), vs table 48.0% (46.5-49.6); PI purify 0.1 vs casual heuristic 60.2% (58.6-61.7), vs table 49.0% (47.5-50.6)
+   5500160 games    6361 s     1133 games/s  Q loss 0.8232  PI loss 0.8186  eps 0.042/0.131  lr 1.65e-4  93.1 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   5500160 games  4000 games each: greedy Q vs casual heuristic 61.9% (60.4-63.4), vs table 49.5% (48.0-51.1); PI purify 0.1 vs casual heuristic 59.8% (58.2-61.3), vs table 49.1% (47.6-50.7)
+   5750016 games    6576 s     1172 games/s  Q loss 0.8221  PI loss 0.8043  eps 0.042/0.130  lr 1.64e-4  90.6 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   5750016 games  4000 games each: greedy Q vs casual heuristic 61.1% (59.5-62.5), vs table 49.6% (48.0-51.1); PI purify 0.1 vs casual heuristic 61.2% (59.7-62.7), vs table 49.5% (48.0-51.1)
+   6000128 games    6798 s     1132 games/s  Q loss 0.8193  PI loss 0.7918  eps 0.042/0.129  lr 1.63e-4  94.8 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   6000128 games  4000 games each: greedy Q vs casual heuristic 59.2% (57.7-60.7), vs table 48.7% (47.1-50.2); PI purify 0.1 vs casual heuristic 60.9% (59.4-62.4), vs table 48.1% (46.5-49.6)
+   6250240 games    7017 s     1155 games/s  Q loss 0.8171  PI loss 0.7831  eps 0.041/0.129  lr 1.62e-4  93.9 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   6250240 games  4000 games each: greedy Q vs casual heuristic 61.4% (59.9-62.9), vs table 50.7% (49.2-52.3); PI purify 0.1 vs casual heuristic 60.3% (58.7-61.8), vs table 49.0% (47.5-50.6)
+   6500096 games    7236 s     1147 games/s  Q loss 0.8141  PI loss 0.7720  eps 0.041/0.128  lr 1.61e-4  94.1 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   6500096 games  4000 games each: greedy Q vs casual heuristic 59.4% (57.9-60.9), vs table 48.9% (47.4-50.5); PI purify 0.1 vs casual heuristic 59.8% (58.2-61.3), vs table 49.8% (48.2-51.3)
+   6750208 games    7451 s     1174 games/s  Q loss 0.8159  PI loss 0.7618  eps 0.041/0.127  lr 1.59e-4  93.1 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   6750208 games  4000 games each: greedy Q vs casual heuristic 61.1% (59.6-62.6), vs table 49.8% (48.3-51.3); PI purify 0.1 vs casual heuristic 61.3% (59.8-62.8), vs table 48.3% (46.8-49.9)
+   7000064 games    7667 s     1167 games/s  Q loss 0.8146  PI loss 0.7543  eps 0.041/0.127  lr 1.58e-4  94.6 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   7000064 games  4000 games each: greedy Q vs casual heuristic 60.5% (58.9-62.0), vs table 49.3% (47.8-50.8); PI purify 0.1 vs casual heuristic 59.9% (58.3-61.4), vs table 48.8% (47.2-50.3)
+   7250176 games    7881 s     1177 games/s  Q loss 0.8204  PI loss 0.7467  eps 0.040/0.126  lr 1.57e-4  94.1 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   7250176 games  4000 games each: greedy Q vs casual heuristic 61.6% (60.0-63.0), vs table 49.7% (48.2-51.2); PI purify 0.1 vs casual heuristic 61.1% (59.5-62.5), vs table 48.5% (47.0-50.1)
+   7500032 games    8099 s     1156 games/s  Q loss 0.8146  PI loss 0.7395  eps 0.040/0.125  lr 1.56e-4  97.1 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   7500032 games  4000 games each: greedy Q vs casual heuristic 54.1% (52.6-55.7), vs table 43.9% (42.3-45.4); PI purify 0.1 vs casual heuristic 60.9% (59.4-62.4), vs table 48.9% (47.4-50.5)
+   7750144 games    8314 s     1172 games/s  Q loss 0.8077  PI loss 0.7349  eps 0.040/0.125  lr 1.55e-4  95.7 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   7750144 games  4000 games each: greedy Q vs casual heuristic 59.5% (58.0-61.0), vs table 50.9% (49.4-52.5); PI purify 0.1 vs casual heuristic 61.6% (60.1-63.1), vs table 50.0% (48.5-51.6)
+   8000000 games    8521 s     1219 games/s  Q loss 0.8218  PI loss 0.7286  eps 0.040/0.124  lr 1.54e-4  91.3 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   8000000 games  4000 games each: greedy Q vs casual heuristic 62.1% (60.6-63.6), vs table 50.5% (49.0-52.1); PI purify 0.1 vs casual heuristic 62.0% (60.4-63.4), vs table 49.5% (47.9-51.0)
+   8250112 games    8728 s     1220 games/s  Q loss 0.8194  PI loss 0.7209  eps 0.039/0.124  lr 1.52e-4  91.0 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   8250112 games  4000 games each: greedy Q vs casual heuristic 61.9% (60.4-63.4), vs table 51.4% (49.9-52.9); PI purify 0.1 vs casual heuristic 61.4% (59.9-62.9), vs table 49.6% (48.1-51.2)
+   8500224 games    8931 s     1239 games/s  Q loss 0.8268  PI loss 0.7115  eps 0.039/0.123  lr 1.51e-4  90.0 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   8500224 games  4000 games each: greedy Q vs casual heuristic 63.2% (61.7-64.7), vs table 52.5% (51.0-54.1); PI purify 0.1 vs casual heuristic 61.5% (60.0-63.0), vs table 50.9% (49.3-52.4)
+   8750080 games    9151 s     1144 games/s  Q loss 0.8127  PI loss 0.7061  eps 0.039/0.122  lr 1.50e-4  95.1 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   8750080 games  4000 games each: greedy Q vs casual heuristic 61.9% (60.3-63.3), vs table 51.6% (50.1-53.1); PI purify 0.1 vs casual heuristic 62.0% (60.5-63.5), vs table 50.1% (48.5-51.6)
+   9000192 games    9357 s     1224 games/s  Q loss 0.8208  PI loss 0.7006  eps 0.039/0.122  lr 1.49e-4  89.9 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   9000192 games  4000 games each: greedy Q vs casual heuristic 61.8% (60.2-63.2), vs table 52.9% (51.3-54.4); PI purify 0.1 vs casual heuristic 61.9% (60.4-63.4), vs table 50.3% (48.7-51.8)
+   9250048 games    9576 s     1154 games/s  Q loss 0.8174  PI loss 0.6944  eps 0.038/0.121  lr 1.48e-4  94.8 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   9250048 games  4000 games each: greedy Q vs casual heuristic 61.9% (60.4-63.4), vs table 52.0% (50.5-53.5); PI purify 0.1 vs casual heuristic 61.9% (60.4-63.4), vs table 51.2% (49.7-52.8)
+   9500160 games    9807 s     1090 games/s  Q loss 0.8210  PI loss 0.6951  eps 0.038/0.120  lr 1.47e-4  100.0 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   9500160 games  4000 games each: greedy Q vs casual heuristic 58.8% (57.3-60.3), vs table 50.9% (49.4-52.4); PI purify 0.1 vs casual heuristic 62.6% (61.1-64.1), vs table 51.4% (49.9-52.9)
+   9750016 games   10024 s     1159 games/s  Q loss 0.8201  PI loss 0.6970  eps 0.038/0.120  lr 1.45e-4  95.0 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+   9750016 games  4000 games each: greedy Q vs casual heuristic 62.1% (60.5-63.5), vs table 53.2% (51.7-54.7); PI purify 0.1 vs casual heuristic 62.3% (60.7-63.7), vs table 51.2% (49.6-52.7)
+  10000128 games   10237 s     1186 games/s  Q loss 0.8136  PI loss 0.6943  eps 0.038/0.119  lr 1.44e-4  95.1 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  10000128 games  4000 games each: greedy Q vs casual heuristic 63.2% (61.7-64.7), vs table 51.2% (49.7-52.8); PI purify 0.1 vs casual heuristic 62.0% (60.5-63.5), vs table 51.1% (49.5-52.6)
+  10250240 games   10445 s     1209 games/s  Q loss 0.8306  PI loss 0.6908  eps 0.037/0.118  lr 1.43e-4  93.2 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  10250240 games  4000 games each: greedy Q vs casual heuristic 61.5% (60.0-63.0), vs table 51.3% (49.7-52.8); PI purify 0.1 vs casual heuristic 61.4% (59.9-62.9), vs table 49.6% (48.0-51.1)
+  10500096 games   10669 s     1126 games/s  Q loss 0.8345  PI loss 0.6890  eps 0.037/0.118  lr 1.42e-4  98.9 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  10500096 games  4000 games each: greedy Q vs casual heuristic 62.9% (61.4-64.4), vs table 51.2% (49.7-52.8); PI purify 0.1 vs casual heuristic 61.7% (60.2-63.2), vs table 50.8% (49.3-52.4)
+  10750208 games   10880 s     1191 games/s  Q loss 0.8222  PI loss 0.6875  eps 0.037/0.117  lr 1.41e-4  94.6 actions/game  0.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  10750208 games  4000 games each: greedy Q vs casual heuristic 63.7% (62.2-65.2), vs table 51.7% (50.1-53.2); PI purify 0.1 vs casual heuristic 62.6% (61.1-64.1), vs table 50.7% (49.2-52.2)
+  11000064 games   11089 s     1210 games/s  Q loss 0.8340  PI loss 0.6843  eps 0.037/0.116  lr 1.40e-4  94.2 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  11000064 games  4000 games each: greedy Q vs casual heuristic 64.8% (63.3-66.3), vs table 55.0% (53.5-56.6); PI purify 0.1 vs casual heuristic 61.9% (60.4-63.4), vs table 50.5% (48.9-52.0)
+  11250176 games   11294 s     1226 games/s  Q loss 0.8295  PI loss 0.6792  eps 0.036/0.116  lr 1.38e-4  92.8 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  11250176 games  4000 games each: greedy Q vs casual heuristic 65.1% (63.6-66.5), vs table 54.2% (52.6-55.7); PI purify 0.1 vs casual heuristic 62.4% (60.8-63.8), vs table 52.6% (51.0-54.1)
+  11500032 games   11502 s     1215 games/s  Q loss 0.8202  PI loss 0.6749  eps 0.036/0.115  lr 1.37e-4  94.5 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  11500032 games  4000 games each: greedy Q vs casual heuristic 62.3% (60.7-63.7), vs table 53.2% (51.7-54.7); PI purify 0.1 vs casual heuristic 61.5% (60.0-63.0), vs table 52.0% (50.5-53.5)
+  11750144 games   11735 s     1081 games/s  Q loss 0.8264  PI loss 0.6741  eps 0.036/0.114  lr 1.36e-4  103.4 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  11750144 games  4000 games each: greedy Q vs casual heuristic 57.1% (55.6-58.7), vs table 45.6% (44.0-47.1); PI purify 0.1 vs casual heuristic 62.4% (60.9-63.9), vs table 51.3% (49.8-52.9)
+  12000000 games   11982 s     1018 games/s  Q loss 0.8195  PI loss 0.6832  eps 0.035/0.114  lr 1.35e-4  108.5 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  12000000 games  4000 games each: greedy Q vs casual heuristic 64.6% (63.1-66.1), vs table 54.4% (52.8-55.9); PI purify 0.1 vs casual heuristic 62.5% (61.0-64.0), vs table 51.2% (49.7-52.8)
+  12250112 games   12183 s     1257 games/s  Q loss 0.8275  PI loss 0.6821  eps 0.035/0.113  lr 1.34e-4  92.1 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  12250112 games  4000 games each: greedy Q vs casual heuristic 63.5% (62.0-65.0), vs table 52.0% (50.5-53.6); PI purify 0.1 vs casual heuristic 62.8% (61.3-64.3), vs table 51.1% (49.5-52.6)
+  12500224 games   12408 s     1120 games/s  Q loss 0.8194  PI loss 0.6792  eps 0.035/0.112  lr 1.32e-4  100.3 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  12500224 games  4000 games each: greedy Q vs casual heuristic 64.4% (62.9-65.9), vs table 53.4% (51.9-54.9); PI purify 0.1 vs casual heuristic 63.6% (62.1-65.1), vs table 51.7% (50.2-53.3)
+  12750080 games   12653 s     1027 games/s  Q loss 0.7907  PI loss 0.6807  eps 0.035/0.112  lr 1.31e-4  109.4 actions/game  1.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  12750080 games  4000 games each: greedy Q vs casual heuristic 59.9% (58.3-61.4), vs table 47.8% (46.2-49.3); PI purify 0.1 vs casual heuristic 64.0% (62.6-65.5), vs table 51.3% (49.8-52.8)
+  13000192 games   12915 s      960 games/s  Q loss 0.7644  PI loss 0.6844  eps 0.034/0.111  lr 1.30e-4  115.6 actions/game  1.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  13000192 games  4000 games each: greedy Q vs casual heuristic 59.1% (57.6-60.6), vs table 46.3% (44.7-47.8); PI purify 0.1 vs casual heuristic 63.0% (61.5-64.5), vs table 50.3% (48.8-51.9)
+  13250048 games   13136 s     1139 games/s  Q loss 0.8064  PI loss 0.6859  eps 0.034/0.110  lr 1.28e-4  101.1 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  13250048 games  4000 games each: greedy Q vs casual heuristic 60.0% (58.4-61.5), vs table 49.5% (47.9-51.0); PI purify 0.1 vs casual heuristic 63.9% (62.4-65.4), vs table 51.4% (49.9-52.9)
+  13500160 games   13417 s      896 games/s  Q loss 0.7433  PI loss 0.6866  eps 0.034/0.109  lr 1.27e-4  118.7 actions/game  2.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  13500160 games  4000 games each: greedy Q vs casual heuristic 61.2% (59.6-62.6), vs table 49.0% (47.5-50.6); PI purify 0.1 vs casual heuristic 62.3% (60.8-63.8), vs table 51.6% (50.1-53.2)
+  13750016 games   13647 s     1095 games/s  Q loss 0.8021  PI loss 0.6887  eps 0.033/0.109  lr 1.26e-4  104.0 actions/game  0.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  13750016 games  4000 games each: greedy Q vs casual heuristic 63.3% (61.8-64.8), vs table 53.8% (52.3-55.4); PI purify 0.1 vs casual heuristic 62.9% (61.4-64.4), vs table 52.5% (51.0-54.1)
+  14000128 games   13875 s     1108 games/s  Q loss 0.8032  PI loss 0.6868  eps 0.033/0.108  lr 1.24e-4  103.5 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  14000128 games  4000 games each: greedy Q vs casual heuristic 60.2% (58.6-61.7), vs table 52.9% (51.3-54.4); PI purify 0.1 vs casual heuristic 62.5% (61.0-64.0), vs table 52.7% (51.2-54.2)
+  14250240 games   14108 s     1079 games/s  Q loss 0.7896  PI loss 0.6855  eps 0.033/0.107  lr 1.23e-4  105.8 actions/game  1.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  14250240 games  4000 games each: greedy Q vs casual heuristic 63.5% (62.0-65.0), vs table 50.2% (48.7-51.7); PI purify 0.1 vs casual heuristic 63.5% (62.0-65.0), vs table 52.2% (50.7-53.7)
+  14500096 games   14337 s     1101 games/s  Q loss 0.8113  PI loss 0.6849  eps 0.033/0.107  lr 1.22e-4  105.6 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  14500096 games  4000 games each: greedy Q vs casual heuristic 61.5% (60.0-63.0), vs table 53.5% (52.0-55.1); PI purify 0.1 vs casual heuristic 62.9% (61.4-64.4), vs table 52.2% (50.7-53.8)
+  14750208 games   14540 s     1238 games/s  Q loss 0.8241  PI loss 0.6816  eps 0.032/0.106  lr 1.21e-4  94.1 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  14750208 games  4000 games each: greedy Q vs casual heuristic 64.5% (63.0-66.0), vs table 54.7% (53.1-56.2); PI purify 0.1 vs casual heuristic 62.4% (60.9-63.9), vs table 52.4% (50.9-54.0)
+  15000064 games   14777 s     1063 games/s  Q loss 0.7853  PI loss 0.6785  eps 0.032/0.105  lr 1.19e-4  105.3 actions/game  1.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  15000064 games  4000 games each: greedy Q vs casual heuristic 62.2% (60.7-63.7), vs table 52.9% (51.4-54.4); PI purify 0.1 vs casual heuristic 62.9% (61.4-64.4), vs table 51.6% (50.1-53.2)
+  15250176 games   14980 s     1242 games/s  Q loss 0.8340  PI loss 0.6749  eps 0.032/0.105  lr 1.18e-4  93.4 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  15250176 games  4000 games each: greedy Q vs casual heuristic 63.0% (61.5-64.5), vs table 53.7% (52.2-55.3); PI purify 0.1 vs casual heuristic 62.4% (60.9-63.9), vs table 52.2% (50.7-53.8)
+  15500032 games   15184 s     1235 games/s  Q loss 0.8280  PI loss 0.6699  eps 0.032/0.104  lr 1.17e-4  94.6 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  15500032 games  4000 games each: greedy Q vs casual heuristic 62.9% (61.4-64.4), vs table 52.2% (50.7-53.8); PI purify 0.1 vs casual heuristic 62.9% (61.4-64.4), vs table 51.7% (50.2-53.3)
+  15750144 games   15383 s     1270 games/s  Q loss 0.8341  PI loss 0.6668  eps 0.031/0.103  lr 1.16e-4  92.5 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  15750144 games  4000 games each: greedy Q vs casual heuristic 62.6% (61.1-64.1), vs table 51.4% (49.9-52.9); PI purify 0.1 vs casual heuristic 62.9% (61.4-64.4), vs table 50.3% (48.8-51.9)
+  16000000 games   15590 s     1217 games/s  Q loss 0.8106  PI loss 0.6628  eps 0.031/0.103  lr 1.15e-4  97.2 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  16000000 games  4000 games each: greedy Q vs casual heuristic 64.9% (63.4-66.3), vs table 57.1% (55.6-58.6); PI purify 0.1 vs casual heuristic 61.7% (60.2-63.2), vs table 51.7% (50.2-53.3)
+  16250112 games   15806 s     1168 games/s  Q loss 0.8088  PI loss 0.6612  eps 0.031/0.102  lr 1.14e-4  100.4 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  16250112 games  4000 games each: greedy Q vs casual heuristic 64.8% (63.3-66.3), vs table 54.6% (53.1-56.2); PI purify 0.1 vs casual heuristic 61.3% (59.8-62.8), vs table 53.1% (51.6-54.7)
+  16500224 games   16019 s     1182 games/s  Q loss 0.8200  PI loss 0.6617  eps 0.031/0.101  lr 1.13e-4  98.3 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  16500224 games  4000 games each: greedy Q vs casual heuristic 64.3% (62.8-65.8), vs table 54.1% (52.5-55.6); PI purify 0.1 vs casual heuristic 63.5% (62.0-65.0), vs table 52.5% (51.0-54.0)
+  16750080 games   16218 s     1265 games/s  Q loss 0.8217  PI loss 0.6601  eps 0.030/0.101  lr 1.12e-4  94.9 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  16750080 games  4000 games each: greedy Q vs casual heuristic 63.4% (61.9-64.9), vs table 53.9% (52.4-55.5); PI purify 0.1 vs casual heuristic 64.2% (62.7-65.7), vs table 51.5% (49.9-53.0)
+  17000192 games   16410 s     1313 games/s  Q loss 0.8250  PI loss 0.6571  eps 0.030/0.100  lr 1.10e-4  92.3 actions/game  0.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  17000192 games  4000 games each: greedy Q vs casual heuristic 66.2% (64.8-67.7), vs table 55.5% (53.9-57.0); PI purify 0.1 vs casual heuristic 63.4% (61.9-64.9), vs table 52.4% (50.8-53.9)
+  17250048 games   16614 s     1240 games/s  Q loss 0.8201  PI loss 0.6536  eps 0.030/0.100  lr 1.09e-4  96.1 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  17250048 games  4000 games each: greedy Q vs casual heuristic 66.3% (64.9-67.8), vs table 55.4% (53.8-56.9); PI purify 0.1 vs casual heuristic 63.9% (62.4-65.4), vs table 51.7% (50.1-53.2)
+  17500160 games   16816 s     1244 games/s  Q loss 0.8164  PI loss 0.6512  eps 0.030/0.099  lr 1.08e-4  96.6 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  17500160 games  4000 games each: greedy Q vs casual heuristic 64.9% (63.4-66.4), vs table 55.3% (53.8-56.8); PI purify 0.1 vs casual heuristic 61.9% (60.4-63.4), vs table 53.1% (51.5-54.6)
+  17750016 games   17035 s     1150 games/s  Q loss 0.7947  PI loss 0.6489  eps 0.029/0.098  lr 1.07e-4  102.8 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  17750016 games  4000 games each: greedy Q vs casual heuristic 64.5% (63.0-66.0), vs table 50.9% (49.4-52.4); PI purify 0.1 vs casual heuristic 62.2% (60.7-63.7), vs table 52.2% (50.7-53.7)
+  18000128 games   17249 s     1178 games/s  Q loss 0.8044  PI loss 0.6478  eps 0.029/0.098  lr 1.06e-4  101.3 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  18000128 games  4000 games each: greedy Q vs casual heuristic 64.1% (62.6-65.6), vs table 53.4% (51.9-54.9); PI purify 0.1 vs casual heuristic 62.6% (61.1-64.1), vs table 53.9% (52.3-55.4)
+  18250240 games   17453 s     1241 games/s  Q loss 0.8160  PI loss 0.6466  eps 0.029/0.097  lr 1.05e-4  96.3 actions/game  0.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  18250240 games  4000 games each: greedy Q vs casual heuristic 66.7% (65.2-68.1), vs table 57.3% (55.7-58.8); PI purify 0.1 vs casual heuristic 62.8% (61.3-64.3), vs table 52.9% (51.4-54.4)
+  18500096 games   17672 s     1145 games/s  Q loss 0.8094  PI loss 0.6461  eps 0.029/0.096  lr 1.04e-4  101.4 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  18500096 games  4000 games each: greedy Q vs casual heuristic 66.9% (65.5-68.4), vs table 58.1% (56.6-59.6); PI purify 0.1 vs casual heuristic 63.8% (62.3-65.3), vs table 52.6% (51.1-54.2)
+  18750208 games   17906 s     1077 games/s  Q loss 0.8028  PI loss 0.6454  eps 0.028/0.096  lr 1.02e-4  106.1 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  18750208 games  4000 games each: greedy Q vs casual heuristic 65.3% (63.8-66.8), vs table 55.5% (54.0-57.1); PI purify 0.1 vs casual heuristic 63.5% (62.0-65.0), vs table 52.8% (51.3-54.4)
+  19000064 games   18146 s     1052 games/s  Q loss 0.7955  PI loss 0.6493  eps 0.028/0.095  lr 1.01e-4  107.2 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  19000064 games  4000 games each: greedy Q vs casual heuristic 67.4% (66.0-68.9), vs table 56.7% (55.1-58.2); PI purify 0.1 vs casual heuristic 64.1% (62.6-65.6), vs table 53.2% (51.7-54.7)
+  19250176 games   18383 s     1060 games/s  Q loss 0.8006  PI loss 0.6511  eps 0.028/0.094  lr 9.97e-5  106.8 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  19250176 games  4000 games each: greedy Q vs casual heuristic 63.3% (61.8-64.8), vs table 56.3% (54.8-57.8); PI purify 0.1 vs casual heuristic 63.5% (62.0-65.0), vs table 53.0% (51.5-54.6)
+  19500032 games   18639 s      983 games/s  Q loss 0.8015  PI loss 0.6533  eps 0.027/0.094  lr 9.83e-5  112.9 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  19500032 games  4000 games each: greedy Q vs casual heuristic 66.0% (64.5-67.5), vs table 53.6% (52.0-55.1); PI purify 0.1 vs casual heuristic 62.4% (60.9-63.9), vs table 53.7% (52.2-55.3)
+  19750144 games   18871 s     1087 games/s  Q loss 0.8056  PI loss 0.6546  eps 0.027/0.093  lr 9.71e-5  105.8 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  19750144 games  4000 games each: greedy Q vs casual heuristic 65.1% (63.6-66.5), vs table 55.0% (53.5-56.5); PI purify 0.1 vs casual heuristic 64.1% (62.6-65.5), vs table 53.3% (51.8-54.8)
+  20000000 games   19105 s     1076 games/s  Q loss 0.8136  PI loss 0.6545  eps 0.027/0.092  lr 9.58e-5  107.2 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  20000000 games  4000 games each: greedy Q vs casual heuristic 65.7% (64.2-67.1), vs table 56.0% (54.4-57.5); PI purify 0.1 vs casual heuristic 63.2% (61.7-64.7), vs table 53.7% (52.1-55.2)
+  20250112 games   19344 s     1053 games/s  Q loss 0.8171  PI loss 0.6555  eps 0.027/0.091  lr 9.45e-5  108.5 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  20250112 games  4000 games each: greedy Q vs casual heuristic 65.5% (64.1-67.0), vs table 57.1% (55.6-58.7); PI purify 0.1 vs casual heuristic 64.3% (62.9-65.8), vs table 53.8% (52.2-55.3)
+  20500224 games   19585 s     1044 games/s  Q loss 0.8091  PI loss 0.6567  eps 0.026/0.091  lr 9.32e-5  109.2 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  20500224 games  4000 games each: greedy Q vs casual heuristic 66.3% (64.8-67.7), vs table 57.1% (55.6-58.7); PI purify 0.1 vs casual heuristic 65.2% (63.8-66.7), vs table 54.9% (53.3-56.4)
+  20750080 games   19853 s      939 games/s  Q loss 0.8059  PI loss 0.6590  eps 0.026/0.090  lr 9.17e-5  117.3 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  20750080 games  4000 games each: greedy Q vs casual heuristic 66.2% (64.7-67.7), vs table 58.0% (56.5-59.5); PI purify 0.1 vs casual heuristic 63.7% (62.2-65.2), vs table 53.6% (52.1-55.2)
+  21000192 games   20112 s      975 games/s  Q loss 0.7989  PI loss 0.6616  eps 0.026/0.089  lr 9.03e-5  113.1 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  21000192 games  4000 games each: greedy Q vs casual heuristic 66.4% (64.9-67.9), vs table 57.0% (55.4-58.5); PI purify 0.1 vs casual heuristic 64.8% (63.3-66.3), vs table 53.7% (52.2-55.2)
+  21250048 games   20371 s      969 games/s  Q loss 0.8124  PI loss 0.6629  eps 0.025/0.088  lr 8.89e-5  113.2 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  21250048 games  4000 games each: greedy Q vs casual heuristic 65.4% (63.9-66.8), vs table 56.4% (54.9-58.0); PI purify 0.1 vs casual heuristic 63.3% (61.8-64.8), vs table 54.1% (52.6-55.7)
+  21500160 games   20645 s      919 games/s  Q loss 0.7897  PI loss 0.6646  eps 0.025/0.087  lr 8.74e-5  115.9 actions/game  1.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  21500160 games  4000 games each: greedy Q vs casual heuristic 65.8% (64.3-67.2), vs table 54.6% (53.0-56.1); PI purify 0.1 vs casual heuristic 64.2% (62.8-65.7), vs table 56.1% (54.6-57.7)
+  21750016 games   20954 s      815 games/s  Q loss 0.7819  PI loss 0.6687  eps 0.025/0.087  lr 8.57e-5  126.1 actions/game  1.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  21750016 games  4000 games each: greedy Q vs casual heuristic 62.7% (61.2-64.2), vs table 52.6% (51.0-54.1); PI purify 0.1 vs casual heuristic 64.6% (63.1-66.0), vs table 55.5% (54.0-57.0)
+  22000128 games   21232 s      907 games/s  Q loss 0.7952  PI loss 0.6730  eps 0.024/0.086  lr 8.42e-5  117.7 actions/game  0.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  22000128 games  4000 games each: greedy Q vs casual heuristic 63.4% (61.9-64.9), vs table 53.8% (52.3-55.4); PI purify 0.1 vs casual heuristic 65.1% (63.6-66.5), vs table 54.9% (53.3-56.4)
+  22250240 games   21509 s      907 games/s  Q loss 0.7934  PI loss 0.6740  eps 0.024/0.085  lr 8.27e-5  118.2 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  22250240 games  4000 games each: greedy Q vs casual heuristic 65.4% (63.9-66.9), vs table 55.5% (54.0-57.1); PI purify 0.1 vs casual heuristic 66.1% (64.6-67.5), vs table 54.9% (53.3-56.4)
+  22500096 games   21767 s      976 games/s  Q loss 0.8075  PI loss 0.6745  eps 0.024/0.084  lr 8.13e-5  112.2 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  22500096 games  4000 games each: greedy Q vs casual heuristic 68.3% (66.9-69.7), vs table 56.4% (54.8-57.9); PI purify 0.1 vs casual heuristic 64.5% (63.0-66.0), vs table 53.0% (51.5-54.6)
+  22750208 games   22057 s      870 games/s  Q loss 0.8073  PI loss 0.6744  eps 0.023/0.083  lr 7.97e-5  121.8 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  22750208 games  4000 games each: greedy Q vs casual heuristic 66.2% (64.8-67.7), vs table 56.4% (54.8-57.9); PI purify 0.1 vs casual heuristic 65.6% (64.1-67.1), vs table 54.9% (53.3-56.4)
+  23000064 games   22361 s      826 games/s  Q loss 0.7968  PI loss 0.6758  eps 0.023/0.082  lr 7.80e-5  126.7 actions/game  1.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  23000064 games  4000 games each: greedy Q vs casual heuristic 64.3% (62.8-65.7), vs table 54.7% (53.2-56.3); PI purify 0.1 vs casual heuristic 64.9% (63.4-66.4), vs table 55.4% (53.9-56.9)
+  23250176 games   22646 s      884 games/s  Q loss 0.7998  PI loss 0.6780  eps 0.023/0.081  lr 7.65e-5  122.2 actions/game  0.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  23250176 games  4000 games each: greedy Q vs casual heuristic 64.6% (63.1-66.1), vs table 55.5% (53.9-57.0); PI purify 0.1 vs casual heuristic 64.1% (62.6-65.6), vs table 54.5% (53.0-56.1)
+  23500032 games   22934 s      875 games/s  Q loss 0.7958  PI loss 0.6784  eps 0.022/0.081  lr 7.49e-5  122.4 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  23500032 games  4000 games each: greedy Q vs casual heuristic 65.6% (64.2-67.1), vs table 55.6% (54.1-57.2); PI purify 0.1 vs casual heuristic 64.7% (63.2-66.1), vs table 55.8% (54.2-57.3)
+  23750144 games   23212 s      903 games/s  Q loss 0.8051  PI loss 0.6780  eps 0.022/0.080  lr 7.34e-5  118.3 actions/game  0.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  23750144 games  4000 games each: greedy Q vs casual heuristic 67.3% (65.9-68.8), vs table 57.8% (56.2-59.3); PI purify 0.1 vs casual heuristic 64.3% (62.8-65.7), vs table 54.4% (52.9-56.0)
+  24000000 games   23477 s      952 games/s  Q loss 0.8048  PI loss 0.6780  eps 0.022/0.079  lr 7.19e-5  113.9 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  24000000 games  4000 games each: greedy Q vs casual heuristic 67.5% (66.1-69.0), vs table 57.3% (55.8-58.9); PI purify 0.1 vs casual heuristic 64.3% (62.8-65.8), vs table 54.6% (53.1-56.2)
+  24250112 games   23741 s      953 games/s  Q loss 0.7921  PI loss 0.6777  eps 0.021/0.078  lr 7.05e-5  114.0 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  24250112 games  4000 games each: greedy Q vs casual heuristic 67.8% (66.3-69.2), vs table 57.9% (56.4-59.4); PI purify 0.1 vs casual heuristic 64.2% (62.8-65.7), vs table 54.2% (52.7-55.8)
+  24500224 games   24022 s      896 games/s  Q loss 0.7941  PI loss 0.6768  eps 0.021/0.077  lr 6.90e-5  118.4 actions/game  0.8% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  24500224 games  4000 games each: greedy Q vs casual heuristic 67.8% (66.3-69.2), vs table 58.2% (56.7-59.7); PI purify 0.1 vs casual heuristic 64.1% (62.6-65.5), vs table 55.4% (53.8-56.9)
+  24750080 games   24288 s      946 games/s  Q loss 0.8032  PI loss 0.6757  eps 0.021/0.076  lr 6.75e-5  115.4 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  24750080 games  4000 games each: greedy Q vs casual heuristic 66.8% (65.3-68.2), vs table 59.1% (57.5-60.6); PI purify 0.1 vs casual heuristic 64.7% (63.2-66.2), vs table 56.7% (55.2-58.3)
+  25000192 games   24586 s      847 games/s  Q loss 0.7938  PI loss 0.6755  eps 0.020/0.075  lr 6.59e-5  123.6 actions/game  1.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  25000192 games  4000 games each: greedy Q vs casual heuristic 67.1% (65.6-68.5), vs table 59.5% (57.9-61.0); PI purify 0.1 vs casual heuristic 66.0% (64.5-67.5), vs table 55.0% (53.5-56.5)
+  25250048 games   24859 s      920 games/s  Q loss 0.8004  PI loss 0.6763  eps 0.020/0.075  lr 6.44e-5  115.4 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  25250048 games  4000 games each: greedy Q vs casual heuristic 66.8% (65.3-68.2), vs table 54.6% (53.1-56.1); PI purify 0.1 vs casual heuristic 65.2% (63.7-66.6), vs table 54.9% (53.3-56.4)
+  25500160 games   25149 s      870 games/s  Q loss 0.7955  PI loss 0.6758  eps 0.020/0.074  lr 6.28e-5  120.9 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  25500160 games  4000 games each: greedy Q vs casual heuristic 67.3% (65.9-68.8), vs table 58.6% (57.0-60.1); PI purify 0.1 vs casual heuristic 66.0% (64.5-67.4), vs table 55.6% (54.1-57.1)
+  25750016 games   25488 s      740 games/s  Q loss 0.7571  PI loss 0.6788  eps 0.019/0.073  lr 6.10e-5  133.3 actions/game  2.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  25750016 games  4000 games each: greedy Q vs casual heuristic 66.1% (64.6-67.6), vs table 56.8% (55.3-58.4); PI purify 0.1 vs casual heuristic 64.9% (63.4-66.3), vs table 55.2% (53.7-56.8)
+  26000128 games   25798 s      812 games/s  Q loss 0.7896  PI loss 0.6802  eps 0.019/0.072  lr 5.93e-5  124.0 actions/game  1.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  26000128 games  4000 games each: greedy Q vs casual heuristic 66.1% (64.6-67.5), vs table 56.6% (55.1-58.2); PI purify 0.1 vs casual heuristic 64.5% (63.0-65.9), vs table 55.5% (54.0-57.1)
+  26250240 games   26101 s      831 games/s  Q loss 0.7812  PI loss 0.6813  eps 0.018/0.071  lr 5.76e-5  123.0 actions/game  1.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  26250240 games  4000 games each: greedy Q vs casual heuristic 68.5% (67.0-69.9), vs table 58.6% (57.1-60.1); PI purify 0.1 vs casual heuristic 65.5% (64.0-67.0), vs table 55.3% (53.7-56.8)
+  26500096 games   26400 s      840 games/s  Q loss 0.8115  PI loss 0.6809  eps 0.018/0.070  lr 5.60e-5  122.1 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  26500096 games  4000 games each: greedy Q vs casual heuristic 66.3% (64.9-67.8), vs table 57.9% (56.4-59.4); PI purify 0.1 vs casual heuristic 65.8% (64.3-67.2), vs table 57.1% (55.6-58.7)
+  26750208 games   26724 s      777 games/s  Q loss 0.7852  PI loss 0.6821  eps 0.018/0.069  lr 5.42e-5  128.1 actions/game  1.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  26750208 games  4000 games each: greedy Q vs casual heuristic 68.8% (67.3-70.2), vs table 59.5% (58.0-61.0); PI purify 0.1 vs casual heuristic 65.3% (63.8-66.8), vs table 55.9% (54.3-57.4)
+  27000064 games   27054 s      763 games/s  Q loss 0.7951  PI loss 0.6831  eps 0.017/0.068  lr 5.24e-5  128.1 actions/game  1.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  27000064 games  4000 games each: greedy Q vs casual heuristic 66.8% (65.3-68.2), vs table 59.0% (57.4-60.5); PI purify 0.1 vs casual heuristic 65.3% (63.9-66.8), vs table 56.6% (55.1-58.2)
+  27250176 games   27360 s      820 games/s  Q loss 0.8082  PI loss 0.6841  eps 0.017/0.067  lr 5.08e-5  121.5 actions/game  1.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  27250176 games  4000 games each: greedy Q vs casual heuristic 68.0% (66.5-69.4), vs table 59.9% (58.4-61.4); PI purify 0.1 vs casual heuristic 64.6% (63.1-66.0), vs table 56.9% (55.4-58.4)
+  27500032 games   27633 s      924 games/s  Q loss 0.8045  PI loss 0.6819  eps 0.017/0.066  lr 4.93e-5  111.9 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  27500032 games  4000 games each: greedy Q vs casual heuristic 67.4% (66.0-68.9), vs table 59.3% (57.8-60.8); PI purify 0.1 vs casual heuristic 65.3% (63.8-66.8), vs table 55.4% (53.8-56.9)
+  27750144 games   27921 s      874 games/s  Q loss 0.7892  PI loss 0.6800  eps 0.016/0.065  lr 4.77e-5  117.0 actions/game  1.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  27750144 games  4000 games each: greedy Q vs casual heuristic 67.2% (65.7-68.6), vs table 58.3% (56.8-59.8); PI purify 0.1 vs casual heuristic 65.8% (64.3-67.2), vs table 56.1% (54.6-57.7)
+  28000000 games   28227 s      822 games/s  Q loss 0.8013  PI loss 0.6805  eps 0.016/0.064  lr 4.60e-5  122.4 actions/game  1.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  28000000 games  4000 games each: greedy Q vs casual heuristic 66.5% (65.0-68.0), vs table 58.0% (56.4-59.5); PI purify 0.1 vs casual heuristic 66.0% (64.6-67.5), vs table 55.9% (54.3-57.4)
+  28250112 games   28522 s      851 games/s  Q loss 0.8062  PI loss 0.6799  eps 0.015/0.064  lr 4.44e-5  118.4 actions/game  1.1% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  28250112 games  4000 games each: greedy Q vs casual heuristic 67.7% (66.2-69.1), vs table 58.7% (57.2-60.2); PI purify 0.1 vs casual heuristic 64.7% (63.2-66.2), vs table 56.5% (54.9-58.0)
+  28500224 games   28795 s      923 games/s  Q loss 0.8190  PI loss 0.6783  eps 0.015/0.063  lr 4.29e-5  112.6 actions/game  0.5% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  28500224 games  4000 games each: greedy Q vs casual heuristic 68.2% (66.7-69.6), vs table 61.4% (59.9-62.9); PI purify 0.1 vs casual heuristic 67.1% (65.6-68.5), vs table 56.5% (55.0-58.1)
+  28750080 games   29059 s      956 games/s  Q loss 0.8258  PI loss 0.6772  eps 0.015/0.062  lr 4.15e-5  109.6 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  28750080 games  4000 games each: greedy Q vs casual heuristic 67.0% (65.6-68.5), vs table 58.4% (56.9-59.9); PI purify 0.1 vs casual heuristic 64.8% (63.3-66.3), vs table 57.2% (55.7-58.8)
+  29000192 games   29336 s      908 games/s  Q loss 0.8214  PI loss 0.6760  eps 0.014/0.061  lr 4.00e-5  113.5 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  29000192 games  4000 games each: greedy Q vs casual heuristic 66.9% (65.4-68.3), vs table 57.8% (56.2-59.3); PI purify 0.1 vs casual heuristic 65.3% (63.8-66.8), vs table 56.8% (55.3-58.3)
+  29250048 games   29595 s      973 games/s  Q loss 0.8252  PI loss 0.6753  eps 0.014/0.060  lr 3.86e-5  108.3 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  29250048 games  4000 games each: greedy Q vs casual heuristic 68.5% (67.0-69.9), vs table 58.0% (56.4-59.5); PI purify 0.1 vs casual heuristic 66.0% (64.5-67.5), vs table 57.5% (56.0-59.0)
+  29500160 games   29862 s      943 games/s  Q loss 0.8249  PI loss 0.6735  eps 0.014/0.060  lr 3.71e-5  111.4 actions/game  0.3% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  29500160 games  4000 games each: greedy Q vs casual heuristic 66.5% (65.0-67.9), vs table 58.9% (57.3-60.4); PI purify 0.1 vs casual heuristic 67.0% (65.6-68.5), vs table 56.6% (55.1-58.1)
+  29750016 games   30158 s      848 games/s  Q loss 0.8184  PI loss 0.6714  eps 0.013/0.059  lr 3.55e-5  119.7 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  29750016 games  4000 games each: greedy Q vs casual heuristic 66.1% (64.6-67.5), vs table 60.4% (58.8-61.9); PI purify 0.1 vs casual heuristic 64.9% (63.4-66.4), vs table 57.9% (56.4-59.4)
+  30000128 games   30455 s      850 games/s  Q loss 0.8000  PI loss 0.6707  eps 0.013/0.058  lr 3.39e-5  119.9 actions/game  1.2% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  30000128 games  4000 games each: greedy Q vs casual heuristic 68.9% (67.4-70.3), vs table 60.6% (59.1-62.1); PI purify 0.1 vs casual heuristic 66.7% (65.2-68.1), vs table 56.9% (55.3-58.4)
+  30250240 games   30728 s      920 games/s  Q loss 0.8235  PI loss 0.6699  eps 0.013/0.057  lr 3.24e-5  113.3 actions/game  0.4% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  30250240 games  4000 games each: greedy Q vs casual heuristic 70.5% (69.1-71.9), vs table 59.8% (58.2-61.3); PI purify 0.1 vs casual heuristic 67.1% (65.6-68.5), vs table 57.5% (56.0-59.0)
+  30500096 games   31006 s      905 games/s  Q loss 0.8068  PI loss 0.6682  eps 0.012/0.056  lr 3.09e-5  114.9 actions/game  0.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  30500096 games  4000 games each: greedy Q vs casual heuristic 68.1% (66.6-69.5), vs table 58.6% (57.0-60.1); PI purify 0.1 vs casual heuristic 66.4% (64.9-67.8), vs table 56.9% (55.3-58.4)
+  30750208 games   31284 s      907 games/s  Q loss 0.8248  PI loss 0.6674  eps 0.012/0.055  lr 2.94e-5  114.5 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  30750208 games  4000 games each: greedy Q vs casual heuristic 68.0% (66.6-69.5), vs table 59.0% (57.5-60.5); PI purify 0.1 vs casual heuristic 66.2% (64.7-67.6), vs table 57.0% (55.5-58.6)
+  31000064 games   31560 s      912 games/s  Q loss 0.8228  PI loss 0.6667  eps 0.012/0.054  lr 2.79e-5  113.9 actions/game  0.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  31000064 games  4000 games each: greedy Q vs casual heuristic 68.6% (67.2-70.0), vs table 60.3% (58.8-61.8); PI purify 0.1 vs casual heuristic 65.5% (64.0-67.0), vs table 56.9% (55.3-58.4)
+  31250176 games   31857 s      848 games/s  Q loss 0.7866  PI loss 0.6669  eps 0.011/0.053  lr 2.62e-5  119.8 actions/game  1.7% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  31250176 games  4000 games each: greedy Q vs casual heuristic 69.2% (67.7-70.6), vs table 60.0% (58.5-61.5); PI purify 0.1 vs casual heuristic 67.2% (65.7-68.6), vs table 58.2% (56.6-59.7)
+  31500032 games   32152 s      854 games/s  Q loss 0.7907  PI loss 0.6654  eps 0.011/0.053  lr 2.46e-5  118.6 actions/game  1.6% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  31500032 games  4000 games each: greedy Q vs casual heuristic 68.3% (66.8-69.7), vs table 59.7% (58.1-61.2); PI purify 0.1 vs casual heuristic 65.5% (64.0-66.9), vs table 56.9% (55.4-58.4)
+  31750144 games   32480 s      767 games/s  Q loss 0.7919  PI loss 0.6649  eps 0.011/0.052  lr 2.28e-5  127.4 actions/game  1.9% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  31750144 games  4000 games each: greedy Q vs casual heuristic 69.3% (67.9-70.8), vs table 61.6% (60.1-63.1); PI purify 0.1 vs casual heuristic 66.8% (65.4-68.3), vs table 56.4% (54.8-57.9)
+  32000000 games   32755 s      916 games/s  Q loss 0.8058  PI loss 0.6652  eps 0.010/0.051  lr 2.13e-5  112.8 actions/game  1.0% drawn  ring 1000000/1000000  reservoir 2000000/2000000
+  32000000 games  4000 games each: greedy Q vs casual heuristic 68.2% (66.8-69.7), vs table 60.1% (58.6-61.6); PI purify 0.1 vs casual heuristic 66.4% (64.9-67.9), vs table 57.0% (55.5-58.6)
+3000 final PI steps on 2000000 stored records: mean loss 0.6629
+done: 32206848 games in total, 30493184 this session in 30633 s (995 games/s; playing 5322 s, learning 25050 s). Saved out/net-q.pnn and out/net-pi.pnn.
+final (half-precision files)  4000 games each: greedy Q vs casual heuristic 68.8% (67.4-70.3), vs table 61.6% (60.1-63.1); PI purify 0.1 vs casual heuristic 65.6% (64.1-67.0), vs table 58.0% (56.4-59.5)
+resident memory at exit: 37 MB

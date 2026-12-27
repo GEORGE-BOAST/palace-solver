@@ -223,6 +223,38 @@ imagines everything else is still out there). Two players, 1,500 games per match
   forgetful player is a harsh model (it forgets burned 10s too). The practical reading:
   track the 10s, 2s, 3s and aces that have gone, and what your opponent picked up.
 
+## Neural network, longer run (2026-12-27)
+
+The same method as the first network below, trained for 32.2 million games (about ten
+times longer) on one 8-vCPU AWS spot machine for under $1. **Played on its own, this
+network beats the strategy table.** Raw output: `logs/nn-2p-aws-train.txt` and
+`logs/nn-2p-aws-eval.txt`. Files: `strategy/nn/2p-aws-q.pnn` (value network) and
+`strategy/nn/2p-aws-pi.pnn` (averaged policy), 0.47 MB each.
+
+Win rate over 40,000 games per match, 95% intervals in brackets:
+
+| Opponent | Value network | Averaged policy | Strategy table, for comparison | Target |
+| --- | --- | --- | --- | --- |
+| random | 97.7% (97.5-97.8) | 97.3% (97.1-97.4) | 99.6% | |
+| lowest-card | 87.4% (87.0-87.7) | 85.9% (85.5-86.2) | 82.9% | |
+| casual heuristic | 69.2% (68.8-69.7) | 66.5% (66.0-66.9) | 63.9% | above 70%: missed, narrowly |
+| strategy table | 61.2% (60.7-61.7) | 57.3% (56.9-57.8) | 50% | above 60%: **met** |
+
+What this does and does not show:
+
+- The table was never a training opponent, so the 61.2% is a clean comparison. The
+  casual heuristic played one seat in half of the training games, so the 69.2% against
+  it is flattered.
+- It is one run on one seed, and it was interrupted once by AWS and resumed from a
+  checkpoint (the sample buffers restart empty on a resume).
+- Look-ahead built on this network has not been measured. Look-ahead on the table is
+  still the strongest player measured, and with the first network look-ahead did badly
+  (see below), so "the network is the better solver" is not established.
+- The web trainer still uses the table.
+- Nothing here is proof of optimal play in the full game.
+
+The section below describes the first, short run and is kept as the record of it.
+
 ## Neural network (experimental)
 
 A first two-player network for the full game was trained on a laptop on 2026-12-25
