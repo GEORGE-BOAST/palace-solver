@@ -24,6 +24,13 @@ percentage points of win chance. Raw output for every figure is in `logs/`.
 8. **Nothing you do in the first half of the deck matters much.** Almost every early
    decision is worth less than half a point. The game is decided by how you handle the
    last dozen cards of the deck and the endgame, and by which cards you put face-up.
+9. **Exception to rule 2, once the deck is empty (added 2026-12-27, from the neural
+   network): play a higher card than your lowest when it stops the opponent answering.**
+   That means when it forces them to pick up, when they are flipping face-down cards
+   blind, or when it is a 7 ahead of your 4s, 5s and 6s. Worth 5 to 12 points each time.
+   If they can answer either card, play the lowest as usual. This narrows rule 7: a
+   blanket "always block with the highest card" is still bad; a chosen block is good.
+   See "The endgame: when to play above your lowest card".
 
 Following rules 1 to 6 exactly takes a casual player from 50% to 58% against another
 casual player in a two-player game (table below).
@@ -340,6 +347,75 @@ Limits of this study:
 - Rollout gains do not add up across a game: averaged over all disagreements the
   network's move is +0.5 / +0.3 points better, at about 31 disagreements per player
   per game, which is far more than its 11-point edge.
+
+## The endgame: when to play above your lowest card (2026-12-27)
+
+A closer look at the largest difference above. `palace nn-study --what endgame` takes
+every position with the deck empty where the player to move holds both a lowest
+playable ordinary card and a higher one (579,931 positions in 40,000 games), and
+judges all 139,200 where the table plays its lowest card and the network a higher
+one. Raw output: `logs/nn-study-2p-endgame.txt` (run on AWS for about $0.04). Gains
+are again "network as judge / table as judge", in points of win chance.
+
+The network plays the higher card in 28% of these positions, and across the judged
+ones it is worth **+5.7 / +4.4**. It is not a blanket habit: what matters is what the
+move leaves the opponent able to do.
+
+| The lowest card would let the opponent... | ...the higher card leaves them | Judged | Gain |
+| --- | --- | --- | --- |
+| answer with an ordinary card | forced to pick up | 29,210 | +10.9 / +12.2 |
+| flip a face-down card blind | flipping blind, onto a higher card | 26,206 | +9.7 / +7.6 |
+| answer with an ordinary card | only a 2, 3 or 10 to answer with | 20,366 | +6.4 / +4.2 |
+| answer with an ordinary card | still able to answer with one | 43,627 | +2.3 / -0.4 |
+| forced to pick up anyway | forced to pick up | 2,913 | -1.9 / -1.9 |
+| forced to pick up | able to answer with an ordinary card | 305 | -8.1 / -10.8 |
+
+These rows use the opponent's true cards. That is less of a cheat than it sounds: with
+the deck empty the player to move knows the opponent's whole hand in 55% of these
+positions (they picked the cards up in view), and a face-up row is always visible.
+
+By the opponent's position:
+
+| Opponent | Network goes higher | Gain when it does |
+| --- | --- | --- |
+| flipping face-down cards | 46% | +9.3 / +7.4 |
+| on the face-up row | 30% | +7.7 / +5.9 |
+| holds 1-2 cards | 33% | +6.4 / +5.0 |
+| holds 3-5 cards | 28% | +3.7 / +4.0 |
+| holds 6-9 cards | 20% | +3.4 / +1.7 |
+| holds 10+ cards | 18% | +3.4 / -0.4 (judges split) |
+
+By the card:
+
+- **The 7 is the commonest choice**: a 7 in place of a 4, 5 or 6 is a third of all
+  cases and worth +6.8 / +5.2. Under the house rules the next player must then play a
+  7 or lower.
+- An 8, 9, jack, queen or king in place of a 4-6 is worth +5.8 to +6.9 / +4.2 to +7.6.
+- An ace in place of a king is worth nothing (+0.7 / +0.1), and a higher card that
+  burns the pile with four of a kind is worth nothing extra (+0.4 / -0.1).
+- The gain is about the same whatever the pile size and however many cards you hold.
+
+In plain words, with the deck empty:
+
+1. If you can see that a higher card forces a pick-up and your lowest does not, play it.
+2. If the opponent is flipping face-down cards, leave a high card for them to flip onto.
+3. Play a 7 before your 4s, 5s and 6s.
+4. If they can answer either card, or your lowest already forces a pick-up, play the
+   lowest.
+
+How this sits with rule 7 ("do not block with your highest card"): that rule was
+measured as a blanket habit and it still stands as one. Here the higher card is chosen
+position by position, and the table, playing out the game its own way, agrees it wins.
+
+Limits:
+
+- These are the positions where the network *chose* to go higher. The study does not
+  show what happens if you go higher in the other 72%.
+- Rules 1 to 4 above are my reading of the tables, not a rule set that has been played
+  and measured the way rules 1 to 6 of the short version were. That test is the next
+  step.
+- Two players only, network-against-table games only, and both judges are imperfect
+  players.
 
 ## About the first network
 
