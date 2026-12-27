@@ -32,7 +32,9 @@ aws s3 sync "$S3/out" out || true
 
 # Leave 20 minutes of the limit for building and the final upload.
 SECS=$(( MAX_MIN * 60 - 1200 ))
-./target/release/palace nn-train ${train_args} --secs $SECS --threads "$(nproc)" --out out/net > train.log 2>&1
+# The trainer accepts at most 6 threads (src/nntrain.rs MAX_THREADS).
+THREADS=$(nproc); [ "$THREADS" -gt 6 ] && THREADS=6
+./target/release/palace nn-train ${train_args} --secs $SECS --threads "$THREADS" --out out/net > train.log 2>&1
 echo "nn-train exit code $?"
 
 aws s3 sync out "$S3/out" --only-show-errors

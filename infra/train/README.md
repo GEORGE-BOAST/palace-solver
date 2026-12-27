@@ -26,8 +26,8 @@ Cost control:
   $0.10 x 10 h = $1). The machine powers off at `max_hours` even if training hangs.
 - A bigger machine needs a higher spot limit on the account (Service Quotas, "All
   Standard Spot Instance Requests") and a higher `max_spot_price`.
-- `--threads` is capped inside the trainer; check `palace nn-bench` on the machine
-  before paying for more cores than the trainer uses.
+- The trainer uses at most 6 threads (`MAX_THREADS` in `src/nntrain.rs`), so a machine
+  with more than 8 vCPUs buys nothing until that limit is raised and measured.
 - Files in the bucket are deleted after 30 days.
 
 `git_ref` must be pushed to the repository the machine clones.
