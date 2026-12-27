@@ -245,11 +245,23 @@ What this does and does not show:
 - The table was never a training opponent, so the 61.2% is a clean comparison. The
   casual heuristic played one seat in half of the training games, so the 69.2% against
   it is flattered.
-- It is one run on one seed, and it was interrupted once by AWS and resumed from a
+- It is one full run on one seed, and it was interrupted once by AWS and resumed from a
   checkpoint (the sample buffers restart empty on a resume).
-- Look-ahead built on this network has not been measured. Look-ahead on the table is
-  still the strongest player measured, and with the first network look-ahead did badly
-  (see below), so "the network is the better solver" is not established.
+- A second seed on a laptop was stopped early at 10.25 million games
+  (`logs/nn-2p-long.txt`). Its 4,000-game checks against the table rose steadily:
+  34.9% at 1M games, 46.5% at 4M, 52.5% at 7M, 56.3% at 10M. That agrees with the AWS
+  run's direction, and it is not a finished network; no weights from it are kept.
+- Neither run had levelled off when it ended. The AWS run's checks against the table
+  went from about 50% at 9M games to 55% at 20M and 60% at 31M, so more games would
+  probably still help. That is an extrapolation, not a measurement.
+- The value network is the stronger of the two here (61.2% against 57.3%), the
+  opposite of the 8-card game, where the averaged policy was the reliable one.
+- Look-ahead built on this network has not been measured: a 300-game match was started
+  and stopped before it produced a result. Look-ahead on the table is still the
+  strongest player measured, and with the first network look-ahead did badly (see
+  below), so "the network is the better solver" is not established.
+- What the network does differently from the table (which moves it changes) has not
+  been studied, so it has added no strategy advice yet.
 - The web trainer still uses the table.
 - Nothing here is proof of optimal play in the full game.
 
