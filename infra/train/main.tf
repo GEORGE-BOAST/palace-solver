@@ -58,6 +58,12 @@ variable "max_hours" {
   default     = 10
 }
 
+variable "train_secs" {
+  description = "Total training time of the run in seconds, counted across interruptions. Keep it at least 20 minutes under max_hours for a fresh run."
+  type        = number
+  default     = 34800
+}
+
 variable "repo_url" {
   type    = string
   default = "https://github.com/GEORGE-BOAST/palace-solver.git"
@@ -219,6 +225,7 @@ resource "aws_instance" "train" {
     git_ref    = var.git_ref
     train_args = var.train_args
     max_hours  = var.max_hours
+    train_secs = var.train_secs
   })
 
   tags = {

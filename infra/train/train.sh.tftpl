@@ -30,11 +30,18 @@ aws s3 sync "$S3/out" out || true
 # Upload progress every 15 minutes so an interruption loses little.
 ( while true; do sleep 900; aws s3 sync out "$S3/out" --only-show-errors; aws s3 cp train.log "$S3/train.log" --only-show-errors; done ) &
 
-# Leave 20 minutes of the limit for building and the final upload.
-SECS=$(( MAX_MIN * 60 - 1200 ))
+# Total training time of the run, across interruptions.
+TRAIN_SECS=${train_secs}
 # The trainer accepts at most 6 threads (src/nntrain.rs MAX_THREADS).
 THREADS=$(nproc); [ "$THREADS" -gt 6 ] && THREADS=6
-./target/release/palace nn-train ${train_args} --secs $SECS --threads "$THREADS" --out out/net > train.log 2>&1
+if [ -f out/net.opt ]; then
+  # Continue an interrupted run: its settings are stored in the checkpoint, and time
+  # already trained counts towards --secs.
+  aws s3 cp "$S3/train.log" train.log || true
+  ./target/release/palace nn-train --resume out/net --secs $TRAIN_SECS --threads "$THREADS" >> train.log 2>&1
+else
+  ./target/release/palace nn-train ${train_args} --secs $TRAIN_SECS --threads "$THREADS" --out out/net > train.log 2>&1
+fi
 echo "nn-train exit code $?"
 
 aws s3 sync out "$S3/out" --only-show-errors
