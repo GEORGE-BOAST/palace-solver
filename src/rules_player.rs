@@ -42,6 +42,23 @@ pub struct RuleSet {
     /// when the whole hand is one special rank (deck empty), play all of them together
     /// (with matching face-up cards) instead of one at a time
     pub dump_last_specials: bool,
+    /// The four endgame rules below apply only once the deck is empty, with an ordinary
+    /// play available, and look at the next opponent.
+    /// Opponent is flipping face-down cards: play the highest ordinary card.
+    pub end_high_vs_blind: bool,
+    /// The opponent's cards are all in view (a face-up row, or a hand made only of cards
+    /// seen being picked up) and they can answer the lowest card: play the lowest
+    /// ordinary card they cannot answer at all.
+    pub end_force_pickup: bool,
+    /// Same, when no card forces a pick-up and they can answer the lowest card with an
+    /// ordinary one: play the lowest card they can answer only with a 2, 3 or 10.
+    pub end_force_special: bool,
+    /// Lowest playable card is below a 7 and a 7 is in hand: play the 7.
+    pub end_seven_first: bool,
+    /// The endgame rules play one copy of their card, not all copies.
+    pub end_one_copy: bool,
+    /// `end_high_vs_blind` uses the highest card of at most this rank (RA = any).
+    pub end_blind_max_rank: usize,
 }
 
 impl RuleSet {
@@ -66,6 +83,12 @@ impl RuleSet {
             special_over_rank: 99,
             keep_ten_max_pile: 0,
             dump_last_specials: false,
+            end_high_vs_blind: false,
+            end_force_pickup: false,
+            end_force_special: false,
+            end_seven_first: false,
+            end_one_copy: false,
+            end_blind_max_rank: RA,
         }
     }
 }
@@ -148,6 +171,11 @@ impl Policy for RulesPlayer {
                             return Action::Pickup;
                         }
                     }
+                    if s.deck_n == 0 {
+                        if let Some(a) = endgame_rule(c, ru, s, l, high.unwrap()) {
+                            return a;
+                        }
+                    }
                     if c.block_when_opp_close {
                         let o = (p + 1) % ru.n_players;
                         let close = s.zone(o) != Zone::Hand || (s.deck_n == 0 && s.hand_n[o] <= 2);
@@ -215,4 +243,55 @@ impl Policy for RulesPlayer {
     fn name(&self) -> String {
         self.0.label.clone()
     }
+}
+
+/// The endgame rules of `RuleSet` (deck empty, `l`/`high` = lowest/highest playable
+/// ordinary rank in hand, `high > l` for any of them to apply). Uses only what the
+/// player can see.
+fn endgame_rule(c: &RuleSet, ru: &Rules, s: &State, l: usize, high: usize) -> Option<Action> {
+    if high == l {
+        return None;
+    }
+    let p = s.turn as usize;
+    let o = (p + 1) % ru.n_players;
+    let h = &s.hand[p];
+    let play = |r: usize| Some(Action::Play { rank: r as u8, n: if c.end_one_copy { 1 } else { h[r] }, up: 0 });
+    let playable = |r: usize| h[r] > 0 && !ru.is_special(r) && s.can_play(ru, r);
+    match s.zone(o) {
+        Zone::Down if c.end_high_vs_blind => {
+            if let Some(r) = ((l + 1)..=high.min(c.end_blind_max_rank)).rev().find(|&r| playable(r)) {
+                return play(r);
+            }
+        }
+        Zone::Hand | Zone::Up if c.end_force_pickup || c.end_force_special => {
+            // the opponent's cards, if every one of them is in view
+            let seen: Option<&[u8; NR]> = match s.zone(o) {
+                Zone::Up => Some(&s.up[o]),
+                _ if s.known[o].iter().sum::<u8>() >= s.hand_n[o] => Some(&s.known[o]),
+                _ => None,
+            };
+            if let Some(cards) = seen {
+                let special = (0..NR).any(|q| ru.is_special(q) && cards[q] > 0);
+                // can they put an ordinary card on rank r?
+                let ordinary = |r: usize| (0..NR).any(|q| cards[q] > 0 && !ru.is_special(q) && if ru.seven_low && r == R7 { q <= R7 } else { q >= r });
+                if ordinary(l) || special {
+                    if c.end_force_pickup && !special {
+                        if let Some(r) = ((l + 1)..NR).find(|&r| playable(r) && !ordinary(r)) {
+                            return play(r);
+                        }
+                    }
+                    if c.end_force_special && special && ordinary(l) {
+                        if let Some(r) = ((l + 1)..NR).find(|&r| playable(r) && !ordinary(r)) {
+                            return play(r);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    if c.end_seven_first && ru.seven_low && l < R7 && playable(R7) {
+        return play(R7);
+    }
+    None
 }

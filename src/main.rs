@@ -357,6 +357,37 @@ fn cmd_ladder(args: &[String]) {
     r.keep_ten_max_pile = 8;
     r.label = "6. + only a 10 playable, pile of 8 or fewer, deck not empty: pick up, keep the 10".into();
     sets.push(r.clone());
+    // Endgame rules read off the neural network (FINDINGS, "The endgame"). They build on
+    // step 6; the variants below still start from step 6.
+    let mut e = r.clone();
+    e.end_high_vs_blind = true;
+    e.label = "8. + deck empty, opponent flipping face-down cards: play your highest ordinary card".into();
+    sets.push(e.clone());
+    e.end_force_pickup = true;
+    e.label = "9. + deck empty, all the opponent's cards in view: play the lowest card they cannot answer".into();
+    sets.push(e.clone());
+    e.end_force_special = true;
+    e.label = "10. + ... or, failing that, the lowest card they can answer only with a 2, 3 or 10".into();
+    sets.push(e.clone());
+    e.end_seven_first = true;
+    e.label = "11. + deck empty: play a 7 ahead of your 4s, 5s and 6s".into();
+    sets.push(e.clone());
+    for (name, f) in [
+        ("11a. (variant) steps 0-6 plus step 8 only", (|x: &mut RuleSet| x.end_high_vs_blind = true) as fn(&mut RuleSet)),
+        ("11b. (variant) steps 0-6 plus step 9 only", |x| x.end_force_pickup = true),
+        ("11c. (variant) steps 0-6 plus step 10 only", |x| x.end_force_special = true),
+        ("11d. (variant) steps 0-6 plus step 11 only", |x| x.end_seven_first = true),
+        ("11e. (variant) steps 0-6 plus steps 9, 10 and 11 (no step 8)", |x| { x.end_force_pickup = true; x.end_force_special = true; x.end_seven_first = true }),
+        ("11f. (variant) 11e, playing one copy of the chosen card, not all", |x| { x.end_force_pickup = true; x.end_force_special = true; x.end_seven_first = true; x.end_one_copy = true }),
+        ("11g. (variant) step 8 only, highest card that is not an ace", |x| { x.end_high_vs_blind = true; x.end_blind_max_rank = 11 }),
+        ("11h. (variant) step 8 only, one copy of the highest card", |x| { x.end_high_vs_blind = true; x.end_one_copy = true }),
+        ("11i. (variant) step 8 only, one copy of the highest card that is not an ace", |x| { x.end_high_vs_blind = true; x.end_one_copy = true; x.end_blind_max_rank = 11 }),
+    ] {
+        let mut x = r.clone();
+        f(&mut x);
+        x.label = name.into();
+        sets.push(x);
+    }
     let variants: Vec<(&str, Box<dyn Fn(&mut RuleSet)>)> = vec![
         ("7a. (variant) step 5 also for kings", Box::new(|x| x.vol_min_rank = 11)),
         ("7b. (variant) step 5 also for kings and queens/jacks", Box::new(|x| x.vol_min_rank = 9)),
@@ -381,13 +412,18 @@ fn cmd_ladder(args: &[String]) {
         sets.push(x);
     }
     println!("{} players, {} games per match. Win rate of the rule set (chance = {:.1}%):", n, games, 100.0 / n as f64);
-    println!("{:<112} {:>22} {:>22}", "", "vs casual heuristic", "vs solver table");
+    // optional third column: against a value network
+    let net_path: String = arg(args, "--net", String::new());
+    let net = if net_path.is_empty() { None } else { Some(fail(Net::load_for(&net_path, &ru))) };
+    let np = net.as_ref().map(|n| NnPolicy { net: n, purify: 0.0, label: "network".into() });
+    println!("{:<112} {:>22} {:>22}{}", "", "vs casual heuristic", "vs solver table", if np.is_some() { "             vs network" } else { "" });
     for rs in sets {
         let pl = RulesPlayer(rs.clone());
         let a = play_match(&ru, &pl, &HeuristicP, games, threads, 21);
         let b = play_match(&ru, &pl, &bp, games, threads, 22);
         let f = |m: MatchResult| { let (lo, hi) = m.ci(); format!("{:5.1}% ({:.1}-{:.1})", 100.0 * m.rate(), 100.0 * lo, 100.0 * hi) };
-        println!("{:<112} {:>22} {:>22}", rs.label, f(a), f(b));
+        let third = np.as_ref().map_or(String::new(), |q| format!(" {:>22}", f(play_match(&ru, &pl, q, games, threads, 23))));
+        println!("{:<112} {:>22} {:>22}{}", rs.label, f(a), f(b), third);
     }
 }
 
