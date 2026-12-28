@@ -143,7 +143,12 @@ export interface HandEvaluation {
 export const GRADES = ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'] as const;
 
 export const POLICIES = [
-  { id: 'search', code: 1, name: 'Solver + search', blurb: 'strongest: looks ahead on every move' },
+  {
+    id: 'search',
+    code: 1,
+    name: 'Solver + search',
+    blurb: 'looks ahead on every move; the strongest player measured (for two players)',
+  },
   { id: 'table', code: 0, name: 'Solver', blurb: 'the trained strategy table' },
   { id: 'casual', code: 2, name: 'Casual', blurb: 'a sensible everyday player' },
   { id: 'lowest', code: 3, name: 'Lowest card', blurb: 'always plays its lowest card' },

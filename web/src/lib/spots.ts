@@ -60,6 +60,8 @@ const GAMES_PER_BATCH = 400;
 export const SPOT_ROUND = 40_000;
 
 export interface SpotState {
+  /** self-play games that came with the app (simulated in advance), 0 if none are in use */
+  saved: number;
   players: number;
   totals: SpotTotals;
   running: boolean;
@@ -67,7 +69,7 @@ export interface SpotState {
   error: string | null;
 }
 
-const key = (players: number) => `palace.spots.v1.${players}.${tableId(players)}`;
+const key = (players: number) => `palace.spots.v2.${players}.${tableId(players)}`;
 
 function load(players: number): SpotTotals {
   try {
@@ -95,6 +97,7 @@ export class SpotController {
   readonly store = new Store<SpotState>({
     players: 2,
     totals: emptySpots(),
+    saved: 0,
     running: false,
     target: SPOT_ROUND,
     error: null,
@@ -107,6 +110,7 @@ export class SpotController {
     this.store.set({
       players,
       totals,
+      saved: 0,
       running: false,
       error: null,
       target: Math.max(SPOT_ROUND, Math.ceil((totals.games + 1) / SPOT_ROUND) * SPOT_ROUND),
@@ -123,9 +127,12 @@ export class SpotController {
     if (s && s.freq?.length === CELLS && s.games > this.store.get().totals.games) {
       this.store.set({
         totals: { games: s.games, freq: s.freq, avail: s.avail },
+        saved: s.games,
         target: Math.max(SPOT_ROUND, Math.ceil((s.games + 1) / SPOT_ROUND) * SPOT_ROUND),
       });
     }
+    // results this browser already holds for this table were built on top of the saved ones
+    else if (s && this.store.get().totals.games >= s.games) this.store.set({ saved: s.games });
     if (this.store.get().totals.games < SPOT_ROUND) void this.start();
   }
 
@@ -139,7 +146,7 @@ export class SpotController {
   reset(): void {
     this.generation++;
     save(this.store.get().players, emptySpots());
-    this.store.set({ totals: emptySpots(), running: false, target: SPOT_ROUND });
+    this.store.set({ totals: emptySpots(), saved: 0, running: false, target: SPOT_ROUND });
   }
 
   async start(): Promise<void> {

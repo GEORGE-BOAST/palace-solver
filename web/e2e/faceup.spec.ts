@@ -4,12 +4,15 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
   await page.addInitScript(() => {
     localStorage.setItem('palace.settings.v1', JSON.stringify({ players: 2, gradeSamples: 60 }));
   });
-  await page.goto('./#/faceup');
+  await page.goto('./#/faceup'); // the page's old address still works
+  await expect(page).toHaveURL(/#\/study$/);
 
   // the ranking starts simulating by itself and fills in all 455 sets
   const progress = page.getByTestId('rank-progress');
   await expect(progress).not.toHaveAttribute('data-games', '0', { timeout: 60_000 });
   await expect(page.getByText('455 of 455 sets')).toBeVisible();
+  // the page says where its numbers come from: saved results first, more on request
+  await expect(page.getByText(/games per set simulated in advance/)).toBeVisible();
   // with saved results nothing runs until asked; without them a first round is under way
   const toggle = page.getByTestId('rank-toggle');
   if ((await toggle.textContent())?.includes('Pause')) await toggle.click();
@@ -54,7 +57,7 @@ test('face-up tools compute live: six-card splits and the ranking of sets', asyn
 });
 
 test('spot grid shows what the solver plays against each pile', async ({ page }) => {
-  await page.goto('./#/faceup');
+  await page.goto('./#/study');
   await page.getByRole('radio', { name: 'In-play spots' }).click();
   await expect(page.getByTestId('spot-progress')).not.toHaveAttribute('data-games', '0', {
     timeout: 60_000,

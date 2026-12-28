@@ -23,7 +23,31 @@ export interface Graded {
   /** points of win chance the choice cost (0 when graded Best) */
   loss: number;
   hinted: boolean;
+  /**
+   * Not the look-ahead's top move, but the gap to it is within the margin of error:
+   * counted as no loss, and shown as "Too close to call" rather than "Best".
+   */
+  close: boolean;
+  /** estimated points behind the top move, and the 95% margin on that gap */
+  gap: number;
+  margin: number;
+  /** cards left in the deck and number of players when the choice was made */
+  deck: number;
+  players: number;
 }
+
+/** The game is called a draw when it reaches this many actions. */
+export const ACTION_LIMIT = 400;
+/** From here on the Play page warns that the limit is close. */
+export const ACTION_WARNING = 340;
+
+/** Is this move one the look-ahead cannot separate from its top move? */
+export const tooClose = (evaluation: Evaluation, index: number) =>
+  index !== evaluation.best && evaluation.moves[index]!.grade === 0;
+
+/** 95% margin, in points, on a win chance estimated from `samples` play-outs. */
+export const winMargin = (win: number, samples: number) =>
+  196 * Math.sqrt(Math.max((win / 100) * (1 - win / 100), 0.01) / Math.max(samples, 1));
 
 export interface Session {
   decisions: number;
@@ -31,6 +55,8 @@ export interface Session {
   counts: [number, number, number, number, number];
   games: number;
   wins: number;
+  /** games that reached the action limit */
+  draws: number;
 }
 
 export interface PlayState {
@@ -53,7 +79,31 @@ const emptySession = (): Session => ({
   counts: [0, 0, 0, 0, 0],
   games: 0,
   wins: 0,
+  draws: 0,
 });
+
+const SESSION_KEY = 'palace.session.v1';
+
+function loadSession(): Session {
+  try {
+    const raw = globalThis.localStorage?.getItem(SESSION_KEY);
+    if (raw) {
+      const s = { ...emptySession(), ...(JSON.parse(raw) as Partial<Session>) };
+      if (Array.isArray(s.counts) && s.counts.length === 5) return s;
+    }
+  } catch {
+    // nothing saved, or storage unavailable
+  }
+  return emptySession();
+}
+
+function saveSession(s: Session) {
+  try {
+    globalThis.localStorage?.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch {
+    // the summary still lives in memory for this visit
+  }
+}
 
 /** Grade a choice exactly as the terminal trainer does. */
 export function gradeChoice(
@@ -61,6 +111,7 @@ export function gradeChoice(
   evaluation: Evaluation,
   chosen: number,
   hinted: boolean,
+  at: { deck: number; players: number } = { deck: -1, players: 2 },
 ): Graded {
   const m = evaluation.moves[chosen]!;
   return {
@@ -70,6 +121,11 @@ export function gradeChoice(
     grade: m.grade,
     loss: m.grade === 0 ? 0 : m.loss,
     hinted,
+    close: tooClose(evaluation, chosen),
+    gap: Math.max(0, m.loss),
+    margin: 2 * m.se,
+    deck: at.deck,
+    players: at.players,
   };
 }
 
@@ -95,7 +151,7 @@ export class PlayController {
     busy: null,
     hint: null,
     last: null,
-    session: emptySession(),
+    session: loadSession(),
   });
   /** bumped by every new game so a superseded game's pending steps stop */
   private generation = 0;
@@ -150,15 +206,14 @@ export class PlayController {
       const { view, game, seat, session } = this.store.get();
       if (!view || gen !== this.generation) return;
       if (view.stage === 'over') {
-        this.store.set({
-          status: 'over',
-          busy: null,
-          session: {
-            ...session,
-            games: session.games + 1,
-            wins: session.wins + (view.winner === seat ? 1 : 0),
-          },
-        });
+        const done = {
+          ...session,
+          games: session.games + 1,
+          wins: session.wins + (view.winner === seat ? 1 : 0),
+          draws: session.draws + (view.winner < 0 ? 1 : 0),
+        };
+        saveSession(done);
+        this.store.set({ status: 'over', busy: null, session: done });
         return;
       }
       if (view.turn === seat) {
@@ -228,19 +283,19 @@ export class PlayController {
           });
           if (gen !== this.generation) return;
         }
-        graded = gradeChoice(moves, evaluation, index, hint !== null);
+        graded = gradeChoice(moves, evaluation, index, hint !== null, {
+          deck: view.deck,
+          players: view.players,
+        });
       }
       this.store.set({ busy: 'moving' });
       const r = await engine.call('apply', { game, index, seat });
       if (gen !== this.generation) return;
       this.push(r.event);
       const st = this.store.get();
-      this.store.set({
-        view: r.view,
-        hint: null,
-        last: graded ?? st.last,
-        session: graded ? addToSession(st.session, graded) : st.session,
-      });
+      const session = graded ? addToSession(st.session, graded) : st.session;
+      if (graded) saveSession(session);
+      this.store.set({ view: r.view, hint: null, last: graded ?? st.last, session });
       await this.advance(gen);
     } catch (e) {
       if (gen === this.generation) this.fail(e);
@@ -248,6 +303,7 @@ export class PlayController {
   }
 
   resetSession(): void {
+    saveSession(emptySession());
     this.store.set({ session: emptySession() });
   }
 }

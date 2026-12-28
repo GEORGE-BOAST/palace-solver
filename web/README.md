@@ -13,8 +13,9 @@ server; `dist/` is a plain static site.
 - **Watch**: simulated games between any mix of players (solver table, solver with search,
   casual heuristic, lowest card, random) with all hands visible, play/pause, step and speed.
 
-- **Study**: charts in the style of poker strategy grids, all simulated live in the browser
-  (nothing precomputed).
+- **Study**: charts in the style of poker strategy grids. Every number comes from
+  simulated games: the page opens with results simulated in advance (see below) and can
+  add more in the browser.
   - _Face-up choice_: enter any six cards to see every split ranked; all 455 possible
     face-up sets ranked by win chance, as a list with a filter and as a 13 x 13 grid with
     one card fixed. The grid can also show how often each set is dealt and how often the
@@ -66,7 +67,7 @@ nothing else needs to change as long as the file format stays the same. Set
 
 ## Hosting
 
-`pnpm build` writes `dist/` (about 7 MB, almost all of it the three strategy tables; only
+`pnpm build` writes `dist/` (about 8 MB, almost all of it the three strategy tables; only
 the table for the chosen number of players is downloaded). All asset paths are relative
 and routing uses the URL hash (`#/watch`), so the folder works from any static host and
 any sub-path with no rewrite rules. Every file except `index.html` and `favicon.svg` has a

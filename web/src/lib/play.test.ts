@@ -3,7 +3,7 @@ import type { Evaluation, Move } from '../engine/types';
 import { narrate } from './narrate';
 
 // play.ts pulls in the worker client; only its pure helpers are under test here
-import { addToSession, gradeChoice } from './play';
+import { addToSession, gradeChoice, tooClose, winMargin } from './play';
 
 const moves: Move[] = [
   { i: 0, kind: 'play', rank: 2, n: 1, up: 0, label: 'play 1x 4' },
@@ -25,6 +25,21 @@ describe('grading', () => {
   it('charges nothing for moves graded Best, as the terminal trainer does', () => {
     expect(gradeChoice(moves, evaluation, 1, false)).toMatchObject({ grade: 0, loss: 0 });
     expect(gradeChoice(moves, evaluation, 2, false)).toMatchObject({ grade: 4, loss: 13.2 });
+  });
+
+  it('does not call a move Best unless it is the top move', () => {
+    // the top move itself is not "too close"; a move 0.9 behind within the margin is
+    expect(tooClose(evaluation, 0)).toBe(false);
+    expect(tooClose(evaluation, 1)).toBe(true);
+    expect(tooClose(evaluation, 2)).toBe(false);
+    expect(gradeChoice(moves, evaluation, 1, false)).toMatchObject({
+      close: true,
+      gap: 0.9,
+      margin: 2.8,
+    });
+    expect(gradeChoice(moves, evaluation, 0, false).close).toBe(false);
+    // about +-4 points on a win chance from 600 play-outs
+    expect(winMargin(50, 600)).toBeCloseTo(4, 0);
   });
 
   it('keeps hinted decisions out of the session summary', () => {

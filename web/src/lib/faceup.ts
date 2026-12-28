@@ -108,6 +108,8 @@ const DEALS_PER_BATCH = 4000;
 export const ROUND = 4000;
 
 export interface FaceupState {
+  /** games per set that came with the app (simulated in advance), 0 if none are in use */
+  saved: number;
   players: number;
   totals: Totals;
   running: boolean;
@@ -160,6 +162,7 @@ export class FaceupController {
   readonly store = new Store<FaceupState>({
     players: 2,
     totals: emptyTotals(),
+    saved: 0,
     running: false,
     target: ROUND,
     error: null,
@@ -172,6 +175,7 @@ export class FaceupController {
     this.store.set({
       players,
       totals,
+      saved: 0,
       running: false,
       error: null,
       target: Math.max(ROUND, Math.ceil((totals.games + 1) / ROUND) * ROUND),
@@ -189,7 +193,7 @@ export class FaceupController {
     this.generation++;
     const { players } = this.store.get();
     save(players, emptyTotals());
-    this.store.set({ totals: emptyTotals(), running: false, target: ROUND });
+    this.store.set({ totals: emptyTotals(), saved: 0, running: false, target: ROUND });
   }
 
   /**
@@ -213,9 +217,12 @@ export class FaceupController {
       };
       this.store.set({
         totals,
+        saved: f.games,
         target: Math.max(ROUND, Math.ceil((f.games + 1) / ROUND) * ROUND),
       });
     }
+    // results this browser already holds for this table were built on top of the saved ones
+    else if (f && this.store.get().totals.games >= f.games) this.store.set({ saved: f.games });
     if (this.store.get().totals.games < ROUND) void this.start();
   }
 

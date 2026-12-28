@@ -1,6 +1,8 @@
 // Runs the Study page's simulations ahead of time and saves the totals, so the page opens
 // with results instead of starting from zero.
-//   node scripts/bake-study.mjs [players ...] [--games N] [--spots N]
+//   node scripts/bake-study.mjs [players ...] [--games N] [--spots N] [--fresh-spots]
+// --fresh-spots throws away the saved in-play spot counts first (needed after a change to
+// how they are counted) and keeps the face-up results.
 // Writes public/study/study-Np.<table hash>.json. The file name carries the hash of the
 // strategy table it was made from: when the solver's table changes, the old file no
 // longer matches, the page falls back to simulating live, and this script starts afresh
@@ -18,6 +20,8 @@ const option = (name, fallback) => {
   const i = args.indexOf(name);
   return i < 0 ? fallback : Number(args.splice(i, 2)[1]);
 };
+const freshSpots = args.includes('--fresh-spots');
+if (freshSpots) args.splice(args.indexOf('--fresh-spots'), 1);
 const gamesTarget = option('--games', 10_000); // per face-up set
 const spotsTarget = option('--spots', 40_000); // self-play games
 const playerCounts = args.length ? args.map(Number) : [2, 3, 4];
@@ -49,6 +53,7 @@ for (const players of playerCounts) {
         faceup: { games: 0, deals: 0 },
         spots: { games: 0 },
       };
+  if (freshSpots) snap.spots = { games: 0 };
   const write = () => {
     const round = (v) => v.map((x) => Math.round(x * 100) / 100);
     snap.spots.freq &&= round(snap.spots.freq);

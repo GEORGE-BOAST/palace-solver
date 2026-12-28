@@ -2,12 +2,19 @@ import { useQuery } from '@tanstack/react-query';
 import { Layers, Lightbulb, LoaderCircle, RotateCcw, Settings2, Trophy } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Card, CardBack, EmptySlot } from '../components/Card';
-import { EvalList, GradeBadge, GradePanel, MoveLabel, SessionSummary } from '../components/Grade';
+import {
+  EvalList,
+  GradeBadge,
+  GradePanel,
+  MoveLabel,
+  moveTitle,
+  SessionSummary,
+} from '../components/Grade';
 import { Centre, EventLog, SeatPanel } from '../components/Table';
 import { Button, Field, Panel, Picker, Segmented, Sheet } from '../components/ui';
 import { POLICIES, type Evaluation, type GameView, type Move } from '../engine/types';
 import { expand, rankName, total } from '../lib/cards';
-import { playController } from '../lib/play';
+import { ACTION_LIMIT, ACTION_WARNING, playController } from '../lib/play';
 import { tableQuery } from '../lib/query';
 import { updateSettings, useSettings, type Pace, type Settings } from '../lib/settings';
 import { useStore } from '../lib/store';
@@ -81,7 +88,7 @@ function SettingsSheet() {
             ]}
           />
           <span className="text-xs text-felt-300">
-            More games give steadier numbers and take longer. 600 matches the terminal trainer.
+            More games give steadier numbers and take longer.
           </span>
         </Field>
       </div>
@@ -186,7 +193,10 @@ function SetupChooser({
           The other three are your starting hand. Face-up cards are played late in the game.
         </p>
       </div>
-      <div className="flex justify-center gap-2 pt-3" data-testid="setup-cards">
+      <div
+        className="setup-cards flex justify-center gap-1.5 pt-3 sm:gap-2"
+        data-testid="setup-cards"
+      >
         {hand.map((r, k) => (
           <Card
             key={k}
@@ -242,7 +252,7 @@ function MoveButtons({
           type="button"
           disabled={disabled}
           data-testid={`move-${m.i}`}
-          title={m.label}
+          title={moveTitle(m)}
           onClick={() => void playController.choose(m.i)}
           className={`inline-flex min-h-12 items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 transition ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50 ${
             m.kind === 'pickup' || m.kind === 'take'
@@ -302,6 +312,38 @@ function YourCards({ view }: { view: GameView }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** "New game" while a game is running: asks first, because the game cannot be brought back. */
+function AbandonGame() {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <Button
+        variant="ghost"
+        className="ml-auto"
+        data-testid="new-game"
+        onClick={() => setAsking(true)}
+      >
+        <RotateCcw className="size-4" /> New game
+      </Button>
+    );
+  }
+  return (
+    <span className="ml-auto flex flex-wrap items-center gap-2" role="group" aria-label="New game">
+      <span className="text-sm">Abandon this game?</span>
+      <Button
+        variant="primary"
+        data-testid="new-game-confirm"
+        onClick={() => void playController.newGame()}
+      >
+        Yes, deal again
+      </Button>
+      <Button data-testid="new-game-cancel" onClick={() => setAsking(false)}>
+        Keep playing
+      </Button>
+    </span>
   );
 }
 
@@ -369,7 +411,7 @@ export function PlayPage() {
   if (status === 'over') {
     prompt =
       view.winner < 0
-        ? 'Game drawn (too long).'
+        ? `Game drawn: it reached the ${ACTION_LIMIT}-action limit.`
         : view.winner === seat
           ? 'You win!'
           : `${name(view.winner)} wins.`;
@@ -424,15 +466,28 @@ export function PlayPage() {
             </span>
           </div>
 
+          {status === 'playing' && view.ply >= ACTION_WARNING && (
+            <p
+              className="mb-2 rounded-lg bg-amber-300/15 px-2.5 py-1.5 text-sm text-amber-100 ring-1 ring-amber-300/40"
+              role="status"
+              data-testid="limit-warning"
+            >
+              Action {view.ply} of {ACTION_LIMIT}. A game that reaches {ACTION_LIMIT} actions is
+              called a draw.
+            </p>
+          )}
+
           {last && view.stage !== 'setup' && (
             <p
               className="mb-2 flex flex-wrap items-center gap-2 text-sm lg:hidden"
               data-testid="grade-inline"
             >
               <span className="text-felt-300">Last move:</span>
-              <GradeBadge grade={last.grade} />
+              <GradeBadge grade={last.grade} close={last.close} />
               {last.grade > 0 && (
-                <span className="text-felt-100/90">−{last.loss.toFixed(1)} points</span>
+                <span className="text-felt-100/90">
+                  −{last.loss.toFixed(0)} ±{last.margin.toFixed(0)} points
+                </span>
               )}
               <button
                 type="button"
@@ -490,14 +545,7 @@ export function PlayPage() {
                   {hint ? 'Hint shown' : 'Hint'}
                 </Button>
                 <CountSheet view={view} />
-                <Button
-                  variant="ghost"
-                  className="ml-auto"
-                  data-testid="new-game"
-                  onClick={() => void playController.newGame()}
-                >
-                  <RotateCcw className="size-4" /> New game
-                </Button>
+                <AbandonGame key={st.game} />
               </>
             )}
             <SettingsSheet />

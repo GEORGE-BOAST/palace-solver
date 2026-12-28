@@ -16,6 +16,11 @@
   --color-gold: #f2c14e;
 }
 
+html {
+  /* native controls (checkboxes, scrollbars) match the dark felt */
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -65,6 +70,10 @@ body {
 }
 .pcard-lg {
   --w: 3.4rem;
+}
+.setup-cards .pcard-lg {
+  /* six cards side by side must fit a phone: shrink them before they overflow */
+  --w: min(3.4rem, calc((100vw - 6.5rem) / 6));
 }
 .pcard.red {
   color: var(--color-suit-red);

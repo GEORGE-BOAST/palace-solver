@@ -15,6 +15,8 @@ import {
   type SetRow,
 } from '../lib/faceup';
 import { queryClient, tableQuery } from '../lib/query';
+import { HEAT_COLOURS, heatStep, heatStyle } from '../lib/heat';
+import { winMargin } from '../lib/play';
 import { useSettings } from '../lib/settings';
 import { SpotGrid } from './SpotGrid';
 import { useStore } from '../lib/store';
@@ -154,11 +156,11 @@ function SixCards({ players }: { players: number }) {
         )}
         {ready && result.data && (
           <>
-            <div className="mb-1 grid grid-cols-[3.5rem_1fr_1fr_auto] gap-2 px-2 text-[0.65rem] font-semibold tracking-wider text-felt-300 uppercase">
+            <div className="mb-1 hidden grid-cols-[3rem_1fr_1fr_8.5rem] gap-2 px-2 text-[0.65rem] font-semibold tracking-wider text-felt-300 uppercase sm:grid">
               <span className="text-right">Win</span>
               <span>Face-up</span>
               <span>Keep in hand</span>
-              <span>Cost</span>
+              <span className="text-right">Behind the top</span>
             </div>
             <ol className="flex flex-col gap-1" data-testid="six-results">
               {rows.map((m) => {
@@ -169,27 +171,37 @@ function SixCards({ players }: { players: number }) {
                 return (
                   <li
                     key={m.i}
-                    className={`grid grid-cols-[3.5rem_1fr_1fr_auto] items-center gap-2 rounded-lg px-2 py-1 text-sm ${
+                    className={`grid grid-cols-[2.75rem_auto_1fr] items-center gap-x-2 gap-y-1 rounded-lg px-2 py-1 text-sm sm:grid-cols-[3rem_1fr_1fr_8.5rem] ${
                       isBest ? 'bg-white/15 ring-1 ring-gold/60' : 'bg-white/5'
                     }`}
                   >
-                    <span className="text-right font-bold tabular-nums">{m.win.toFixed(1)}%</span>
+                    <span className="text-right font-bold tabular-nums">{m.win.toFixed(0)}%</span>
                     <Cards ranks={upRanks} />
-                    <Cards ranks={hand} />
-                    <span className="flex min-w-16 items-center justify-end gap-1.5 text-xs tabular-nums">
+                    {/* on a phone the kept cards go on a second line, so nothing overlaps */}
+                    <span className="col-span-2 col-start-2 row-start-2 flex items-center gap-1.5 sm:col-span-1 sm:col-start-auto sm:row-start-auto">
+                      <span className="text-[0.65rem] tracking-wider text-felt-300 uppercase sm:hidden">
+                        keep
+                      </span>
+                      <Cards ranks={hand} />
+                    </span>
+                    <span className="col-start-3 row-start-1 flex flex-wrap items-center justify-end gap-x-1.5 text-xs tabular-nums sm:col-start-auto sm:row-start-auto">
                       {isBest ? (
                         <span className="font-semibold text-emerald-300">best</span>
-                      ) : m.grade === 0 ? (
-                        <span
-                          className="text-felt-300"
-                          title="Within the margin of error of the best choice"
-                        >
-                          −{Math.max(0, m.loss).toFixed(1)} (within noise)
-                        </span>
                       ) : (
                         <>
-                          <span>−{m.loss.toFixed(1)}</span>
-                          <GradeBadge grade={m.grade} />
+                          <span>
+                            −{Math.max(0, m.loss).toFixed(0)} ±{(2 * m.se).toFixed(0)}
+                          </span>
+                          {m.grade === 0 ? (
+                            <span
+                              className="text-felt-300"
+                              title="The gap to the best choice is inside the margin of error"
+                            >
+                              too close to call
+                            </span>
+                          ) : (
+                            <GradeBadge grade={m.grade} />
+                          )}
                         </>
                       )}
                     </span>
@@ -198,8 +210,10 @@ function SixCards({ players }: { players: number }) {
               })}
             </ol>
             <p className="mt-2 text-xs text-felt-300">
-              Cost is points of win chance below the best choice; the label is the grade that choice
-              would get in a game.
+              The right-hand figure is points of win chance behind the best choice, with the 95%
+              margin on that gap; the label is the grade the choice would get in a game. Win chances
+              themselves are good to about ±{winMargin(50, result.data.samples).toFixed(0)} points
+              at {result.data.samples} games per choice.
             </p>
           </>
         )}
@@ -208,8 +222,6 @@ function SixCards({ players }: { players: number }) {
   );
 }
 
-// one hue, dark to bright: brighter = higher win chance
-const HEAT = ['#1b2531', '#1e3350', '#22436d', '#27548b', '#2c66aa', '#3379c8', '#4592ea'];
 const HIGH_TO_LOW = RANKS.toReversed();
 type Metric = 'win' | 'picked' | 'dealt';
 
@@ -233,10 +245,15 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
   const findWith = (a: number, x: number, y: number) =>
     byKey.get([a, x, y].toSorted((p, q) => p - q).join('-'))!;
   const find = (x: number, y: number) => findWith(anchor, x, y);
-  const heat = (v: number | null) =>
-    v === null
-      ? '#20262a'
-      : HEAT[Math.min(HEAT.length - 1, Math.floor((HEAT.length * (v - lo)) / (hi - lo + 1e-9)))];
+  const heat = (v: number | null) => heatStyle(v === null ? null : heatStep(v, lo, hi));
+  // what a cell's number means, for the caption, tooltips and screen readers
+  const meaning =
+    metric === 'win'
+      ? 'Win chance'
+      : metric === 'picked'
+        ? 'How often the solver picks it when it can'
+        : 'Share of deals in which it is possible';
+  const spoken = (v: number | null) => (v === null ? 'never dealt so far' : `${show(v)}%`);
   const show = (v: number | null) =>
     v === null ? '·' : metric === 'dealt' && v < 1 ? v.toFixed(1) : v.toFixed(0);
   const sel = find(picked[0], picked[1]);
@@ -291,7 +308,7 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
                   <span
                     key={`${x}-${y}`}
                     className="aspect-square rounded-[1px]"
-                    style={{ backgroundColor: heat(value(findWith(a, x, y).row)) }}
+                    style={{ backgroundColor: heat(value(findWith(a, x, y).row)).backgroundColor }}
                   />
                 )),
               )}
@@ -319,8 +336,8 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
       <div className="-mx-1 mt-2 overflow-x-auto px-1 pb-1">
         <table className="w-full min-w-[21rem] border-separate border-spacing-[2px] text-center">
           <caption className="sr-only">
-            Win chance in percent of the face-up set made of a {rankName(anchor)}, the row card and
-            the column card
+            {meaning}, in percent, for the face-up set made of a {rankName(anchor)}, the row card
+            and the column card
           </caption>
           <thead>
             <tr>
@@ -347,11 +364,11 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
                         type="button"
                         onClick={() => setPicked([x, y])}
                         aria-pressed={on}
-                        aria-label={`${rankName(anchor)}, ${rankName(x)}, ${rankName(y)}: ${row.win.toFixed(1)}%`}
-                        title={`${row.ranks.map(rankName).join(' ')}: ${row.win.toFixed(1)}% ±${row.margin.toFixed(1)}`}
+                        aria-label={`${rankName(anchor)}, ${rankName(x)}, ${rankName(y)}: ${spoken(value(row))}`}
+                        title={`${row.ranks.map(rankName).join(' ')} · ${meaning}: ${spoken(value(row))}`}
                         data-value={value(row) ?? ''}
-                        style={{ backgroundColor: heat(value(row)) }}
-                        className={`block h-7 w-full rounded text-[0.62rem] font-semibold text-white tabular-nums sm:h-8 sm:text-xs ${
+                        style={heat(value(row))}
+                        className={`block h-7 w-full rounded text-[0.68rem] font-semibold tabular-nums sm:h-8 sm:text-xs ${
                           x === y ? 'ring-1 ring-white/40 ring-inset' : ''
                         } ${on ? 'outline-2 outline-offset-1 outline-gold' : ''} focus-visible:outline-2 focus-visible:outline-gold`}
                       >
@@ -369,7 +386,7 @@ function SetGrid({ ranked }: { ranked: SetRow[] }) {
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-felt-300">
         <span className="tabular-nums">{lo.toFixed(0)}%</span>
         <span className="flex gap-[2px]" aria-hidden="true">
-          {HEAT.map((c) => (
+          {HEAT_COLOURS.map((c) => (
             <span key={c} style={{ backgroundColor: c }} className="h-3 w-6 rounded-sm" />
           ))}
         </span>
@@ -429,8 +446,10 @@ function SetRanking({ players }: { players: number }) {
       <h2 className="text-lg font-bold">Every face-up set, ranked</h2>
       <p className="mt-1 text-sm text-felt-300">
         Win chance when your three face-up cards are exactly these, your hand is three random other
-        cards, and everyone plays the solver&apos;s strategy. All 455 possible sets are simulated
-        here in your browser; the numbers sharpen as more games are played.
+        cards, and everyone plays the solver&apos;s strategy.{' '}
+        {st.saved > 0 && current
+          ? `Starts from ${st.saved.toLocaleString()} games per set simulated in advance with this version of the solver; press Simulate to add more in your browser.`
+          : 'All 455 possible sets are simulated in your browser; the numbers sharpen as more games are played.'}
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -556,8 +575,8 @@ export function FaceupPage() {
           <div className="max-w-2xl">
             <h2 className="text-lg font-bold">Study the solver</h2>
             <p className="mt-1 text-sm text-felt-300">
-              Nothing on this page is a fixed table: every number is simulated in your browser and
-              sharpens the longer it runs.
+              Every number here comes from simulated games. The page opens with games simulated in
+              advance with this version of the solver, and Simulate adds more in your browser.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">

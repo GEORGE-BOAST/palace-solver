@@ -37,7 +37,7 @@ test('plays a full game by always choosing the first legal move', async ({ page 
       // a real choice is graded: label, every option's win chance, and the choice marked
       await expect(page.getByTestId('grade')).toBeVisible();
       await expect(page.getByTestId('grade-label').first()).toHaveText(
-        /Best|Good|Inaccuracy|Mistake|Blunder/,
+        /Best|Too close to call|Good|Inaccuracy|Mistake|Blunder/,
       );
       await expect(page.getByTestId('eval-list')).toContainText('%');
       await expect(page.getByTestId('eval-list')).toContainText('you');
@@ -54,6 +54,16 @@ test('plays a full game by always choosing the first legal move', async ({ page 
   expect(decisions).toBeGreaterThan(0);
   expect(decisions).toBeLessThanOrEqual(moves + 1);
   await expect(page.getByTestId('summary')).toContainText(/Games won: [01] of 1/);
+
+  // the summary is kept on the device: it is still there after a reload
+  await page.reload();
+  await page.getByTestId('deal').click();
+  await expect(page.getByTestId('summary')).toContainText(/Games won: [01] of 1/);
+  // a game in progress is not thrown away without asking
+  await page.getByTestId('new-game').click();
+  await expect(page.getByText('Abandon this game?')).toBeVisible();
+  await page.getByTestId('new-game-cancel').click();
+  await expect(page.getByTestId('setup-cards')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

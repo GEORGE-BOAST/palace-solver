@@ -384,7 +384,13 @@ export function HowPage() {
           </li>
           <li>
             With look-ahead it beat its own habit 74% of the time in two-player games. That is the
-            version that grades you.
+            version that grades you. It was measured for two players only: with three or four
+            players its grades are a rougher guide.
+          </li>
+          <li>
+            A neural network trained later by self-play beats the habit table 61% of the time on its
+            own (40,000 two-player games). This trainer still uses the table, and table plus
+            look-ahead is still the strongest player measured.
           </li>
           <li>
             It is not a proof of perfect play. The method is proven to reach the unbeatable strategy
@@ -395,7 +401,7 @@ export function HowPage() {
         </ul>
         <p className="mt-2 text-sm">
           See what it learned in{' '}
-          <Link to="/faceup" className="underline">
+          <Link to="/study" className="underline">
             Study
           </Link>
           , or test yourself against it in{' '}

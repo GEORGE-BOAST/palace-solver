@@ -2,6 +2,7 @@ import { Pause, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Panel, Segmented } from '../components/ui';
 import { rankName } from '../lib/cards';
+import { HEAT_COLOURS, HEAT_STEPS, heatStyle } from '../lib/heat';
 import {
   PICK_UP,
   SPOT_ROUND,
@@ -12,8 +13,6 @@ import {
 } from '../lib/spots';
 import { useStore } from '../lib/store';
 
-// one hue, dark to bright: brighter = played more often
-const HEAT = ['#1b2531', '#1e3350', '#22436d', '#27548b', '#2c66aa', '#3379c8', '#4592ea'];
 const ROWS = Array.from({ length: SPOT_ROWS }, (_, r) => r).toReversed();
 
 const rowName = (row: number) => (row === PICK_UP ? 'Pick up' : rankName(row));
@@ -54,9 +53,13 @@ export function SpotGrid({ players }: { players: number }) {
       <h2 className="text-lg font-bold">What the solver plays from its hand</h2>
       <p className="mt-1 text-sm text-felt-300">
         Columns are what the pile demands, rows are the move. Each cell is how often the solver
-        makes that move when it is legal, in percent, counted over games it plays against itself in
-        your browser. A row can add up to more than 100 across a column because several moves are
-        usually legal at once.
+        makes that move when it is legal, in percent, counted over games it plays against itself. A
+        column can add up to more than 100 because several moves are usually legal at once. “Pick
+        up” counts only the times it was a choice: pick-ups forced by having no playable card are
+        left out.{' '}
+        {st.saved > 0 && current
+          ? `Starts from ${st.saved.toLocaleString()} games simulated in advance with this version of the solver; press Simulate to add more in your browser.`
+          : 'Simulated in your browser.'}
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -144,7 +147,7 @@ export function SpotGrid({ players }: { players: number }) {
                       const step =
                         cell.pct === null
                           ? null
-                          : Math.min(HEAT.length - 1, Math.floor((HEAT.length * cell.pct) / 100));
+                          : Math.min(HEAT_STEPS - 1, Math.floor((HEAT_STEPS * cell.pct) / 100));
                       return (
                         <td key={c} className="p-0">
                           <button
@@ -155,8 +158,8 @@ export function SpotGrid({ players }: { players: number }) {
                               cell.pct === null ? 'too few spots' : `${cell.pct.toFixed(0)}%`
                             }`}
                             data-cell={`${c}-${row}`}
-                            style={{ backgroundColor: step === null ? '#20262a' : HEAT[step] }}
-                            className={`block h-7 w-full rounded text-[0.62rem] font-semibold text-white tabular-nums sm:h-8 sm:text-xs ${
+                            style={heatStyle(step)}
+                            className={`block h-7 w-full rounded text-[0.68rem] font-semibold tabular-nums sm:h-8 sm:text-xs ${
                               on ? 'outline-2 outline-offset-1 outline-gold' : ''
                             } focus-visible:outline-2 focus-visible:outline-gold`}
                           >
@@ -174,7 +177,7 @@ export function SpotGrid({ players }: { players: number }) {
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-felt-300">
             <span>0%</span>
             <span className="flex gap-[2px]" aria-hidden="true">
-              {HEAT.map((c) => (
+              {HEAT_COLOURS.map((c) => (
                 <span key={c} style={{ backgroundColor: c }} className="h-3 w-6 rounded-sm" />
               ))}
             </span>

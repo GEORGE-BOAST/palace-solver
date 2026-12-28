@@ -134,13 +134,23 @@ impl Game {
         Game { ru, s, rng, table }
     }
 
+    /// The position as the look-ahead plays it out: the same cards, with the action
+    /// count set back to zero. Play-outs otherwise stop at the game's 400-action limit,
+    /// so late in a long game every move would be scored as the same draw and the
+    /// look-ahead could no longer tell moves apart.
+    fn lookahead_state(&self) -> State {
+        let mut s = self.s.clone();
+        s.ply = 0;
+        s
+    }
+
     fn with_policy<R>(&mut self, policy: u32, samples: usize, f: impl FnOnce(&dyn Policy, &Rules, &State, &mut Rng) -> R) -> R {
         let bp = TablePolicy { table: self.table, abs: CoarseAbs, purify: 0.1, label: "solver".into() };
         match policy {
             POLICY_TABLE => f(&bp, &self.ru, &self.s, &mut self.rng),
             POLICY_SEARCH => {
                 let sp = SearchPolicy { base: &bp, samples: samples.clamp(1, 5000) };
-                f(&sp, &self.ru, &self.s, &mut self.rng)
+                f(&sp, &self.ru, &self.lookahead_state(), &mut self.rng)
             }
             POLICY_CASUAL => f(&HeuristicP, &self.ru, &self.s, &mut self.rng),
             POLICY_LOWEST => f(&LowestP, &self.ru, &self.s, &mut self.rng),
@@ -342,7 +352,8 @@ impl Game {
         let samples = samples.clamp(2, 5000);
         let mut m = Moves::new();
         self.s.legal(&self.ru, &mut m);
-        let e = self.with_policy(POLICY_TABLE, 0, |base, ru, s, rng| evaluate_actions(ru, s, base, m.as_slice(), samples, rng));
+        let fresh = self.lookahead_state();
+        let e = self.with_policy(POLICY_TABLE, 0, |base, ru, _, rng| evaluate_actions(ru, &fresh, base, m.as_slice(), samples, rng));
         let ru = &self.ru;
         let best = e.best();
         let scale = 100.0 * (win_prob(ru, 1.0) - win_prob(ru, 0.0));
@@ -698,6 +709,7 @@ pub const SPOT_COLS: usize = NR + 1;
 /// the pile demands (column 0 = nothing to beat: an empty pile or only 3s, column 1 + r = rank r must be beaten; a 7
 /// means "7 or lower"). For each row (a rank, or picking up) `avail` counts the decisions
 /// in which that move was legal and `freq` adds up the probability the strategy gave it.
+/// Forced pick-ups (no card could be played) are left out of the "pick up" row.
 /// Both are flat arrays indexed [phase][column][row]; batches can be added together.
 pub fn spot_batch(players: usize, games: usize, seed: u64, table: &'static Table) -> String {
     let ru = Rules::house(players);
@@ -722,13 +734,15 @@ pub fn spot_batch(players: usize, games: usize, seed: u64, table: &'static Table
                         avail[at(r)] += 1;
                     }
                 }
-                if s.pile_n > 0 {
+                // picking up counts only when it was a choice: a card could have been played
+                let choice = (0..NR).any(|r| s.hand[seat][r] > 0 && s.can_play(&ru, r));
+                if s.pile_n > 0 && choice {
                     avail[at(NR)] += 1;
                 }
                 for i in 0..m.n {
                     match m.a[i] {
                         Action::Play { rank, .. } => freq[at(rank as usize)] += p[i] as f64,
-                        Action::Pickup => freq[at(NR)] += p[i] as f64,
+                        Action::Pickup if choice => freq[at(NR)] += p[i] as f64,
                         _ => {}
                     }
                 }
@@ -974,5 +988,19 @@ mod tests {
             decisions += 1;
         }
         assert!(decisions > 20);
+    }
+
+    #[test]
+    fn look_ahead_still_tells_moves_apart_near_the_action_limit() {
+        let mut g = Game::new(2, 4, table(2));
+        // the face-up choice, with the game's action count pushed to just under the limit
+        g.s.ply = g.ru.max_plies - 2;
+        let json = g.evaluate(g.s.turn as usize, 60).unwrap();
+        let wins: Vec<f64> = json.split("\"win\":").skip(1).map(|t| t[..t.find(',').unwrap()].parse().unwrap()).collect();
+        assert!(wins.len() > 3);
+        let (lo, hi) = wins.iter().fold((100.0f64, 0.0f64), |(l, h), w| (l.min(*w), h.max(*w)));
+        assert!(hi - lo > 3.0, "all moves scored alike: {:?}", wins);
+        // the real game keeps its own count
+        assert_eq!(g.s.ply, g.ru.max_plies - 2);
     }
 }
