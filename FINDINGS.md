@@ -24,13 +24,13 @@ percentage points of win chance. Raw output for every figure is in `logs/`.
 8. **Nothing you do in the first half of the deck matters much.** Almost every early
    decision is worth less than half a point. The game is decided by how you handle the
    last dozen cards of the deck and the endgame, and by which cards you put face-up.
-9. **Exception to rule 2, once the deck is empty (added 2026-12-27, from the neural
-   network): play a higher card than your lowest when it stops the opponent answering.**
-   That means when it forces them to pick up, when they are flipping face-down cards
-   blind, or when it is a 7 ahead of your 4s, 5s and 6s. Worth 5 to 12 points each time.
-   If they can answer either card, play the lowest as usual. This narrows rule 7: a
-   blanket "always block with the highest card" is still bad; a chosen block is good.
-   See "The endgame: when to play above your lowest card".
+9. **The neural network wins its endgames by sometimes playing above its lowest card,
+   but no simple rule for when has survived testing (2026-12-28).** Four plain-words
+   versions were played over 40,000 games each: three made no difference or lost, and
+   "always play your highest card when the opponent is flipping face-down cards" lost
+   4 points. The one small gain: with the deck empty, play a 7 ahead of your 4s, 5s and
+   6s (+1 point against the table, nothing against other opponents). Keep following
+   rule 2. See "The endgame: when to play above your lowest card".
 
 Following rules 1 to 6 exactly takes a casual player from 50% to 58% against another
 casual player in a two-player game (table below).
@@ -395,27 +395,41 @@ By the card:
   burns the pile with four of a kind is worth nothing extra (+0.4 / -0.1).
 - The gain is about the same whatever the pile size and however many cards you hold.
 
-In plain words, with the deck empty:
+### Tested as rules a person can follow: they do not hold up (2026-12-28)
 
-1. If you can see that a higher card forces a pick-up and your lowest does not, play it.
-2. If the opponent is flipping face-down cards, leave a high card for them to flip onto.
-3. Play a 7 before your 4s, 5s and 6s.
-4. If they can answer either card, or your lowest already forces a pick-up, play the
-   lowest.
+The tables above suggested four rules for the deck-empty endgame. Each was written
+using only what a player can see, added to rules 1 to 6 of the short version
+(`palace ladder`, steps 8 to 11), and played for 40,000 games against the casual
+heuristic, the table and the network. Raw output: `logs/ladder-2p-endgame.txt` (run on
+AWS for about $0.02). Intervals are about +-0.5.
 
-How this sits with rule 7 ("do not block with your highest card"): that rule was
-measured as a blanket habit and it still stands as one. Here the higher card is chosen
-position by position, and the table, playing out the game its own way, agrees it wins.
+| Rule set | vs casual | vs table | vs network |
+| --- | --- | --- | --- |
+| rules 1 to 6 (the baseline) | 58.2% | 46.6% | 39.1% |
+| + opponent flipping face-down cards: play your highest ordinary card | 54.4% | 42.8% | 34.7% |
+| + the same, but never an ace, one copy | 57.4% | 45.3% | 37.4% |
+| + all the opponent's cards in view: play the lowest card they cannot answer | 58.5% | 46.5% | 38.6% |
+| + ... or the lowest card they can answer only with a 2, 3 or 10 | 57.3% | 46.1% | 38.1% |
+| + play a 7 ahead of your 4s, 5s and 6s | 58.4% | 47.7% | 39.1% |
+| + all four together | 54.3% | 43.5% | 34.4% |
 
-Limits:
+- **Playing high against blind flips loses about 4 points**, and still loses about 1
+  when softened. It is the same mistake as blanket blocking (rule 7).
+- **Forcing a pick-up when you can see their cards changes nothing measurable.**
+- **Forcing them onto a special loses about half a point to a point.**
+- **The 7 ahead of 4s, 5s and 6s gains about 1 point against the table** and nothing
+  against the other two opponents.
 
-- These are the positions where the network *chose* to go higher. The study does not
-  show what happens if you go higher in the other 72%.
-- Rules 1 to 4 above are my reading of the tables, not a rule set that has been played
-  and measured the way rules 1 to 6 of the short version were. That test is the next
-  step.
-- Two players only, network-against-table games only, and both judges are imperfect
-  players.
+Why the tables and the test disagree: the tables cover only the 28% of positions where
+the network *chose* the higher card, and each move was then played out by a strong
+player. A rule fires in every position that fits its wording, including the many
+where the network kept its lowest card, and the rest of the game is played by the
+simple rules. The network's endgame skill is real (it is where its edge over the table
+comes from), but it depends on more of the position than these rules describe.
+
+What stands: the network's choices are worth +5.7 / +4.4 where it makes them. What does
+not: any of the four rules as advice. Two players only, and both judges in the tables
+are imperfect players.
 
 ## About the first network
 
