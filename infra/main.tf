@@ -38,8 +38,78 @@ variable "acm_certificate_arn" {
   default     = ""
 }
 
+variable "domain" {
+  description = "Host name to serve the site on when its DNS is a Route 53 zone in this account, e.g. \"palace.example.com\". Creates the certificate and the DNS records. Leave empty to use `aliases` and `acm_certificate_arn`, or CloudFront's own address."
+  type        = string
+  default     = ""
+}
+
+variable "zone_name" {
+  description = "Name of the Route 53 hosted zone that holds `domain`, e.g. \"example.com\"."
+  type        = string
+  default     = ""
+}
+
 provider "aws" {
   region = var.region
+}
+
+# CloudFront only accepts certificates from us-east-1.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+}
+
+locals {
+  own_dns = var.domain != ""
+  aliases = local.own_dns ? [var.domain] : var.aliases
+  cert    = local.own_dns ? aws_acm_certificate_validation.site[0].certificate_arn : var.acm_certificate_arn
+}
+
+data "aws_route53_zone" "site" {
+  count = local.own_dns ? 1 : 0
+  name  = var.zone_name
+}
+
+resource "aws_acm_certificate" "site" {
+  count             = local.own_dns ? 1 : 0
+  provider          = aws.us_east_1
+  domain_name       = var.domain
+  validation_method = "DNS"
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_route53_record" "cert" {
+  for_each = local.own_dns ? {
+    for o in aws_acm_certificate.site[0].domain_validation_options : o.domain_name => o
+  } : {}
+  zone_id         = data.aws_route53_zone.site[0].zone_id
+  name            = each.value.resource_record_name
+  type            = each.value.resource_record_type
+  records         = [each.value.resource_record_value]
+  ttl             = 300
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "site" {
+  count                   = local.own_dns ? 1 : 0
+  provider                = aws.us_east_1
+  certificate_arn         = aws_acm_certificate.site[0].arn
+  validation_record_fqdns = [for r in aws_route53_record.cert : r.fqdn]
+}
+
+resource "aws_route53_record" "site" {
+  for_each = local.own_dns ? toset(["A", "AAAA"]) : toset([])
+  zone_id  = data.aws_route53_zone.site[0].zone_id
+  name     = var.domain
+  type     = each.key
+  alias {
+    name                   = aws_cloudfront_distribution.site.domain_name
+    zone_id                = aws_cloudfront_distribution.site.hosted_zone_id
+    evaluate_target_health = false
+  }
 }
 
 data "aws_caller_identity" "current" {}
@@ -94,7 +164,7 @@ resource "aws_cloudfront_distribution" "site" {
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
   http_version        = "http2and3"
-  aliases             = var.aliases
+  aliases             = local.aliases
 
   origin {
     origin_id                = "site"
@@ -119,10 +189,10 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = length(var.aliases) == 0
-    acm_certificate_arn            = length(var.aliases) == 0 ? null : var.acm_certificate_arn
-    ssl_support_method             = length(var.aliases) == 0 ? null : "sni-only"
-    minimum_protocol_version       = length(var.aliases) == 0 ? null : "TLSv1.2_2021"
+    cloudfront_default_certificate = length(local.aliases) == 0
+    acm_certificate_arn            = length(local.aliases) == 0 ? null : local.cert
+    ssl_support_method             = length(local.aliases) == 0 ? null : "sni-only"
+    minimum_protocol_version       = length(local.aliases) == 0 ? null : "TLSv1.2_2021"
   }
 }
 
@@ -156,5 +226,5 @@ output "distribution_id" {
 }
 
 output "url" {
-  value = "https://${aws_cloudfront_distribution.site.domain_name}"
+  value = local.own_dns ? "https://${var.domain}" : "https://${aws_cloudfront_distribution.site.domain_name}"
 }

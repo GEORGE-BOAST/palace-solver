@@ -15,6 +15,10 @@ terraform apply
 ./deploy.sh
 ```
 
-To serve it on your own host name, request an ACM certificate for it in `us-east-1`, then
-set `aliases` and `acm_certificate_arn` (for example in a `terraform.tfvars`, not
-committed) and point a DNS record at the distribution.
+To serve it on your own host name:
+
+- DNS in a Route 53 zone in the same account: set `domain` and `zone_name` (for example
+  in a `terraform.tfvars`, not committed). Terraform then requests the certificate,
+  validates it and creates the DNS records.
+- DNS anywhere else: request an ACM certificate in `us-east-1` yourself, set `aliases`
+  and `acm_certificate_arn`, and point a DNS record at the distribution.
