@@ -1,0 +1,8 @@
+# Text is LF everywhere, whatever the platform's git settings.
+* text=auto eol=lf
+
+# Strategy tables, networks and images
+*.bin binary
+*.pnn binary
+*.png binary
+*.wasm binary
